@@ -2,7 +2,7 @@
 
 Mesa de RPG com masmorras em 3D. O mestre conduz pelo computador dele, e uma TV ou o notebook de um jogador mostra só o que o grupo já descobriu.
 
-**Status:** arquitetura em aprovação. Ainda não há código.
+**Status:** arquitetura aprovada. Ainda não há código.
 
 ## Documentos
 

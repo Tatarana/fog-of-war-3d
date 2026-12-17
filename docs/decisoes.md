@@ -1,6 +1,6 @@
 # Decisões do projeto
 
-**Status:** definição de arquitetura. Nenhum código até a arquitetura ser aprovada.
+**Status:** arquitetura aprovada em 17/12/2026.
 
 ## Tomadas
 
@@ -18,6 +18,7 @@
 | 10 | 16/12/2026 | Ordem das etapas aprovada | Substituída pela decisão 11 |
 | 11 | 17/12/2026 | Sem export do DungeonFog: `.df2vtt` vai para o backlog. Foco na importação de imagens 2D e nas ferramentas do mestre para ajustar e criar | Leitura de imagens sobe para a etapa 2. Nova ordem aprovada em 17/12/2026 |
 | 12 | 17/12/2026 | Nada instalado no PC do mestre: tudo no navegador. Mapas e campanhas salvos **na nuvem desde a etapa 1**, com login | Login e mapas na nuvem portados do cloud para a etapa 1, com cópia local. Worker, D1 e R2 próprios, sem dados do cloud |
+| 13 | 17/12/2026 | Notebook de jogador só na etapa 4, conectado pela Cloudflare. Arquitetura aprovada | Primeira sessão só com o PC do mestre e a TV no HDMI |
 
 ### Regra da decisão 3
 
@@ -28,8 +29,6 @@
 
 ## Em aberto
 
-- Aprovação da [arquitetura](arquitetura.md), incluindo o que será portado do `fog-of-war-cloud`.
-- Notebook de jogador: só na etapa 4 ou já na primeira versão; pela Cloudflare ou pela rede local.
 - Placa de vídeo do PC do mestre (o usuário não sabe); mínimo e ideal estimados na arquitetura.
 - 2 ou 3 imagens de mapa reais para testar a leitura.
 

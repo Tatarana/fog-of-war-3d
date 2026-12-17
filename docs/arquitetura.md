@@ -1,6 +1,6 @@
 # Fog of War 3D: arquitetura
 
-**Status:** rascunho para aprovação (16/12/2026). Nenhum código antes do "ok".
+**Status:** aprovada em 17/12/2026.
 
 Decisões já tomadas: [decisoes.md](decisoes.md).
 
@@ -211,10 +211,8 @@ A versão completa provavelmente dependerá de um serviço externo, com custo po
 | Isométrica esconder portas e miniaturas | Paredes da frente rebaixadas ou transparentes, à escolha do mestre, e giro de 90° |
 | Imagem pintada com sombras próprias destoar da luz 3D | Tema com piso de peças no lugar da imagem, na etapa 3 |
 
-## 10. Para aprovar
+## 10. Aprovação
 
-1. Notebook pela Cloudflare (recomendado) ou pela rede local.
-2. Notebook só na etapa 4, com a primeira sessão usando apenas a TV no HDMI.
-Já respondido: paredes da frente à escolha do mestre; nova ordem das etapas aprovada.
+Tudo aprovado: notebook de jogador na etapa 4, pela Cloudflare; paredes da frente à escolha do mestre; nova ordem das etapas; nuvem desde a etapa 1.
 
-**Falta:** 2 ou 3 imagens de mapa reais, fora da campanha reservada, para testar a leitura. Placa de vídeo do PC do mestre. Nenhuma das duas trava a aprovação.
+**Falta:** 2 ou 3 imagens de mapa reais, fora da campanha reservada, para testar a leitura. Placa de vídeo do PC do mestre. Nenhuma das duas trava o início.
