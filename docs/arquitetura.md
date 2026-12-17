@@ -202,8 +202,6 @@ A versão completa provavelmente dependerá de um serviço externo, com custo po
 
 1. Notebook pela Cloudflare (recomendado) ou pela rede local.
 2. Notebook só na etapa 4, com a primeira sessão usando apenas a TV no HDMI.
-3. Nova ordem das etapas, com a leitura de imagens logo depois da primeira sessão.
-
-Já respondido: paredes da frente à escolha do mestre.
+Já respondido: paredes da frente à escolha do mestre; nova ordem das etapas aprovada.
 
 **Falta:** 2 ou 3 imagens de mapa reais, fora da campanha reservada, para testar a leitura. Placa de vídeo do PC do mestre. Nenhuma das duas trava a aprovação.
