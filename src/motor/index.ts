@@ -1,0 +1,6 @@
+/** Motor: formato do mapa e visão. Código puro, sem DOM. Ver docs/arquitetura.md §3 e §6. */
+export * from './tipos';
+export * from './mapa';
+export * from './geometria';
+export * from './visao';
+export * from './desfazer';

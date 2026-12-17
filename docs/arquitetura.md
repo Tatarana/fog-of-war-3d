@@ -43,16 +43,16 @@ A janela da TV recebe só o pacote filtrado, mesmo estando no PC do mestre. Assi
 
 Coordenadas em **quadrados do grid** (1 = 5 pés), não em pixels. Trocar a imagem por outra de maior resolução não desloca nada.
 
-| Elemento | Campos principais |
-| --- | --- |
-| Mapa | versão do formato, nome, tamanho, tema, imagem do piso e alinhamento com o grid |
-| Parede | ponto A, ponto B (diagonais valem), altura, material |
-| Porta | parede, tipo, aberta, trancada, **secreta** |
-| Peça | modelo, posição, giro, escala, se bloqueia visão |
-| Luz | posição, altura, alcance, cor, acesa |
-| Miniatura | nome, tamanho, posição, tocha, infravisão, **aparência** |
-| Nota | tipo, posição, texto, revelada |
-| Névoa e memória | máscaras em imagem, como no `fog-of-war-cloud` |
+| Elemento        | Campos principais                                                               |
+| --------------- | ------------------------------------------------------------------------------- |
+| Mapa            | versão do formato, nome, tamanho, tema, imagem do piso e alinhamento com o grid |
+| Parede          | ponto A, ponto B (diagonais valem), altura, material                            |
+| Porta           | parede, tipo, aberta, trancada, **secreta**                                     |
+| Peça            | modelo, posição, giro, escala, se bloqueia visão                                |
+| Luz             | posição, altura, alcance, cor, acesa                                            |
+| Miniatura       | nome, tamanho, posição, tocha, infravisão, **aparência**                        |
+| Nota            | tipo, posição, texto, revelada                                                  |
+| Névoa e memória | máscaras em imagem, como no `fog-of-war-cloud`                                  |
 
 - Altura, material e aparência têm padrão. Um mapa recém-importado já abre em 3D.
 - Todo elemento tem um campo de **andar**, sempre 0 por enquanto, para não quebrar o formato no futuro.
@@ -71,28 +71,28 @@ O pacote começa com uma fotografia completa do que é visível e segue com as m
 
 Regras do filtro, além das da decisão 3:
 
-| Risco | Regra |
-| --- | --- |
+| Risco                                         | Regra                                                        |
+| --------------------------------------------- | ------------------------------------------------------------ |
 | Parede longa revela o tamanho da sala vizinha | Paredes são cortadas em trechos, e só saem os trechos vistos |
-| Porta secreta | Sai como parede comum até o mestre revelar |
-| Luz de sala não descoberta | Não é enviada, nem o brilho dela |
-| Numeração das peças revela quantas faltam | Identificadores aleatórios |
-| Limites da câmera revelam o tamanho do mapa | A visão player não recebe o tamanho total |
-| Imagem do piso com salas escondidas | Só saem os recortes descobertos; a imagem inteira, nunca |
+| Porta secreta                                 | Sai como parede comum até o mestre revelar                   |
+| Luz de sala não descoberta                    | Não é enviada, nem o brilho dela                             |
+| Numeração das peças revela quantas faltam     | Identificadores aleatórios                                   |
+| Limites da câmera revelam o tamanho do mapa   | A visão player não recebe o tamanho total                    |
+| Imagem do piso com salas escondidas           | Só saem os recortes descobertos; a imagem inteira, nunca     |
 
 **Teste obrigatório:** um mapa de teste com segredos espalhados gera pacotes em várias situações, e o teste falha se qualquer segredo aparecer.
 
 ## 5. Tecnologia
 
-| Parte | Escolha | Motivo |
-| --- | --- | --- |
-| Linguagem e build | TypeScript + Vite + Vitest | Iguais ao `fog-of-war-cloud`; o porte é direto |
-| 3D | Three.js | Maduro, roda no navegador, lê glTF |
-| Interface | Sem framework, como no cloud | Pouca interface; a cena é o centro |
-| Armazenamento | Nuvem desde a etapa 1: D1 para dados, R2 para imagens e modelos. Cópia local em IndexedDB com fila de sincronização | Troca de computador sem perder nada; a sessão continua se a internet cair |
-| Login | Google, portado do cloud, na etapa 1 | Já funciona em produção no cloud |
-| PC → TV | Segunda janela + `BroadcastChannel` | Sem rede nem servidor |
-| PC → notebook | Sala ao vivo na Cloudflare, portada do cloud | Já existe, com pareamento e controle de acesso |
+| Parte             | Escolha                                                                                                             | Motivo                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Linguagem e build | TypeScript + Vite + Vitest                                                                                          | Iguais ao `fog-of-war-cloud`; o porte é direto                            |
+| 3D                | Three.js                                                                                                            | Maduro, roda no navegador, lê glTF                                        |
+| Interface         | Sem framework, como no cloud                                                                                        | Pouca interface; a cena é o centro                                        |
+| Armazenamento     | Nuvem desde a etapa 1: D1 para dados, R2 para imagens e modelos. Cópia local em IndexedDB com fila de sincronização | Troca de computador sem perder nada; a sessão continua se a internet cair |
+| Login             | Google, portado do cloud, na etapa 1                                                                                | Já funciona em produção no cloud                                          |
+| PC → TV           | Segunda janela + `BroadcastChannel`                                                                                 | Sem rede nem servidor                                                     |
+| PC → notebook     | Sala ao vivo na Cloudflare, portada do cloud                                                                        | Já existe, com pareamento e controle de acesso                            |
 
 ### Nuvem própria
 
@@ -121,63 +121,73 @@ O PC desenha **duas cenas ao mesmo tempo**, a do mestre e a da TV. Por isso:
 
 Estimativas, a confirmar com medição na etapa 1.
 
-| | Mínimo | Ideal |
-| --- | --- | --- |
-| Placa de vídeo | Integrada recente: Intel Iris Xe ou AMD Radeon Vega 8 | Dedicada com 6 GB: GTX 1660, RTX 3050 ou superior |
-| Processador | 4 núcleos, de 2018 em diante | 6 núcleos ou mais |
-| Memória | 8 GB | 16 GB |
-| TV | 1080p | 1080p; para 4K nativo, RTX 3060 ou superior |
-| Resultado esperado | 30 quadros por segundo, poucas sombras | 60 quadros por segundo na TV, tochas com sombra |
+|                    | Mínimo                                                | Ideal                                             |
+| ------------------ | ----------------------------------------------------- | ------------------------------------------------- |
+| Placa de vídeo     | Integrada recente: Intel Iris Xe ou AMD Radeon Vega 8 | Dedicada com 6 GB: GTX 1660, RTX 3050 ou superior |
+| Processador        | 4 núcleos, de 2018 em diante                          | 6 núcleos ou mais                                 |
+| Memória            | 8 GB                                                  | 16 GB                                             |
+| TV                 | 1080p                                                 | 1080p; para 4K nativo, RTX 3060 ou superior       |
+| Resultado esperado | 30 quadros por segundo, poucas sombras                | 60 quadros por segundo na TV, tochas com sombra   |
 
 Nos dois casos: saída HDMI livre, Windows 10 ou 11 e Chrome ou Edge atualizado.
 
 ## 6. O que reaproveitar do fog-of-war-cloud
 
-| Origem | Linhas | Uso | Observação |
-| --- | --- | --- | --- |
-| `motor/geometria.ts` | 150 | Como está | Polígono de visão e linha de visão; a visão continua calculada em planta |
-| `motor/cena.ts` | 201 | Adaptar | Regras de luz, infravisão e criaturas. Há limites em pixels, como o raio mínimo de 4, a converter para quadrados |
-| `motor/camadas.ts` | 267 | Adaptar | Máscaras de névoa, memória e escuridão, projetadas sobre a cena |
-| `motor/deteccao.ts` | 144 | Adaptar | Detector atual, limitado a linhas retas; base de comparação para o novo |
-| `motor/desfazer.ts` | 73 | Adaptar | Novo formato do mapa |
-| `motor/selecao.ts` | 146 | Reescrever | Pressupõe tela 2D; em 3D o clique vira um raio na cena |
-| `motor/tipos.ts` | 107 | Reescrever | Substituído pelo formato do §3 |
-| `client/editor/*` | — | Reescrever | Desenho e ponteiro são 2D; servem de referência de funções |
-| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650 | Adaptar na etapa 4 | Sala, pareamento e reconexão |
-| `shared/protocolo.ts` | 93 | Reescrever | Passa de imagem coberta para peças descobertas |
-| Login, sessões, campanhas, mapas na nuvem | — | Adaptar na etapa 1 | Inclui cache local e fila de sincronização |
-| `motor/arquivo-nevoa.ts` | 154 | Deixar para trás | Importar mapas antigos pode ser avaliado depois |
+| Origem                                     | Linhas | Uso                | Observação                                                                                                       |
+| ------------------------------------------ | ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `motor/geometria.ts`                       | 150    | Como está          | Polígono de visão e linha de visão; a visão continua calculada em planta                                         |
+| `motor/cena.ts`                            | 201    | Adaptar            | Regras de luz, infravisão e criaturas. Há limites em pixels, como o raio mínimo de 4, a converter para quadrados |
+| `motor/camadas.ts`                         | 267    | Adaptar            | Máscaras de névoa, memória e escuridão, projetadas sobre a cena                                                  |
+| `motor/deteccao.ts`                        | 144    | Adaptar            | Detector atual, limitado a linhas retas; base de comparação para o novo                                          |
+| `motor/desfazer.ts`                        | 73     | Adaptar            | Novo formato do mapa                                                                                             |
+| `motor/selecao.ts`                         | 146    | Reescrever         | Pressupõe tela 2D; em 3D o clique vira um raio na cena                                                           |
+| `motor/tipos.ts`                           | 107    | Reescrever         | Substituído pelo formato do §3                                                                                   |
+| `client/editor/*`                          | —      | Reescrever         | Desenho e ponteiro são 2D; servem de referência de funções                                                       |
+| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650    | Adaptar na etapa 4 | Sala, pareamento e reconexão                                                                                     |
+| `shared/protocolo.ts`                      | 93     | Reescrever         | Passa de imagem coberta para peças descobertas                                                                   |
+| Login, sessões, campanhas, mapas na nuvem  | —      | Adaptar na etapa 1 | Inclui cache local e fila de sincronização                                                                       |
+| `motor/arquivo-nevoa.ts`                   | 154    | Deixar para trás   | Importar mapas antigos pode ser avaliado depois                                                                  |
 
 Os testes do motor são portados junto com cada arquivo.
 
 ## 7. Etapas
 
-| Etapa | Entrega | Pronta quando |
-| --- | --- | --- |
-| **0. Base** | Projeto, testes e motor de visão portado | Os testes portados passam |
-| **1. Primeira sessão** | Login, mapas salvos na nuvem, abrir imagem, alinhar o grid, traçar paredes e portas à mão, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI |
-| **2. Leitura de imagens** | Sugestão automática de paredes e portas, revisada pelo mestre | Nas imagens de exemplo, revisar é mais rápido que traçar à mão |
-| **3. Criar e detalhar** | Mapa do zero, sem imagem; peças estilizadas, temas, tochas com sombra | O mestre cria uma sala nova e troca o tema sem refazer o mapa |
-| **4. Notebook de jogador** | Sala ao vivo e pareamento | TV e notebook mostram a mesma cena |
-| **5. Miniatura real** | Foto vira avatar | Uma miniatura fotografada é reconhecível na mesa |
+| Etapa                      | Entrega                                                                                                                                                                  | Pronta quando                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| **0. Base**                | Projeto, testes, formato do mapa e geometria da visão portada                                                                                                            | Os testes portados passam                                      |
+| **1. Primeira sessão**     | Login, mapas salvos na nuvem, abrir imagem, alinhar o grid, traçar paredes e portas à mão, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI                 |
+| **2. Leitura de imagens**  | Sugestão automática de paredes e portas, revisada pelo mestre                                                                                                            | Nas imagens de exemplo, revisar é mais rápido que traçar à mão |
+| **3. Criar e detalhar**    | Mapa do zero, sem imagem; peças estilizadas, temas, tochas com sombra                                                                                                    | O mestre cria uma sala nova e troca o tema sem refazer o mapa  |
+| **4. Notebook de jogador** | Sala ao vivo e pareamento                                                                                                                                                | TV e notebook mostram a mesma cena                             |
+| **5. Miniatura real**      | Foto vira avatar                                                                                                                                                         | Uma miniatura fotografada é reconhecível na mesa               |
 
-A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança.
+A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é entregue em partes, cada uma testável no navegador:
+
+| Parte | O que dá para testar                                                                                                                   |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1a    | Abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e giro                                            |
+| 1b    | Traçar paredes e portas e vê-las subir em 3D na hora                                                                                   |
+| 1c    | Colocar e mover miniaturas e ver a névoa se abrir conforme a visão delas. Aqui entram as regras de cena e as camadas de névoa do cloud |
+| 1d    | Abrir a janela da TV, que só mostra o que foi descoberto                                                                               |
+| 1e    | Login e mapas salvos na nuvem, já no endereço de produção                                                                              |
+
+De 1a a 1d, tudo roda só no computador local; a 1e coloca o site no ar.
 
 ### Ferramentas do mestre
 
 O mestre ajusta e cria na vista de cima e confere o resultado em 3D a qualquer momento.
 
-| Ferramenta | O que faz | Etapa |
-| --- | --- | --- |
-| Alinhar grid | Dois cliques nos cantos de um quadrado, com ajuste fino de tamanho e deslocamento | 1 |
-| Parede | Reta, sequência de pontos ou retângulo de sala. Os pontos grudam no grid e nas paredes vizinhas; diagonais são livres | 1 |
-| Porta e janela | Um clique sobre a parede; tipo, trancada e secreta no painel | 1 |
-| Editar | Selecionar, mover pontos, dividir, juntar e apagar paredes | 1 |
-| Desfazer e refazer | Vale para todas as ferramentas | 1 |
-| Revisar sugestões | Aceitar ou descartar uma por uma ou em grupo; as duvidosas aparecem destacadas | 2 |
-| Pincel de piso | Pinta ou apaga área de piso; as paredes são recalculadas pela borda | 2 |
-| Mapa do zero | Grid em branco, salas por retângulo ou pincel, piso de peças do tema | 3 |
-| Peças | Colocar, girar e escalar móveis e objetos do catálogo | 3 |
+| Ferramenta         | O que faz                                                                                                             | Etapa |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- | ----- |
+| Alinhar grid       | Dois cliques nos cantos de um quadrado, com ajuste fino de tamanho e deslocamento                                     | 1     |
+| Parede             | Reta, sequência de pontos ou retângulo de sala. Os pontos grudam no grid e nas paredes vizinhas; diagonais são livres | 1     |
+| Porta e janela     | Um clique sobre a parede; tipo, trancada e secreta no painel                                                          | 1     |
+| Editar             | Selecionar, mover pontos, dividir, juntar e apagar paredes                                                            | 1     |
+| Desfazer e refazer | Vale para todas as ferramentas                                                                                        | 1     |
+| Revisar sugestões  | Aceitar ou descartar uma por uma ou em grupo; as duvidosas aparecem destacadas                                        | 2     |
+| Pincel de piso     | Pinta ou apaga área de piso; as paredes são recalculadas pela borda                                                   | 2     |
+| Mapa do zero       | Grid em branco, salas por retângulo ou pincel, piso de peças do tema                                                  | 3     |
+| Peças              | Colocar, girar e escalar móveis e objetos do catálogo                                                                 | 3     |
 
 ### Leitura de imagens
 
@@ -204,12 +214,12 @@ A versão completa provavelmente dependerá de um serviço externo, com custo po
 
 ## 9. Riscos
 
-| Risco | Como reduzir |
-| --- | --- |
-| PC fraco para duas cenas | Medir cedo, na etapa 1, com qualidade ajustável |
-| Imagens variadas demais para a leitura automática | Testar com imagens reais antes da etapa 2; o mestre sempre pode corrigir ou traçar à mão |
-| Isométrica esconder portas e miniaturas | Paredes da frente rebaixadas ou transparentes, à escolha do mestre, e giro de 90° |
-| Imagem pintada com sombras próprias destoar da luz 3D | Tema com piso de peças no lugar da imagem, na etapa 3 |
+| Risco                                                 | Como reduzir                                                                             |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| PC fraco para duas cenas                              | Medir cedo, na etapa 1, com qualidade ajustável                                          |
+| Imagens variadas demais para a leitura automática     | Testar com imagens reais antes da etapa 2; o mestre sempre pode corrigir ou traçar à mão |
+| Isométrica esconder portas e miniaturas               | Paredes da frente rebaixadas ou transparentes, à escolha do mestre, e giro de 90°        |
+| Imagem pintada com sombras próprias destoar da luz 3D | Tema com piso de peças no lugar da imagem, na etapa 3                                    |
 
 ## 10. Aprovação
 

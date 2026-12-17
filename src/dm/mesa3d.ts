@@ -1,0 +1,400 @@
+/**
+ * Cena 3D do Modo DM: piso com a imagem do mapa, grid por cima e câmera da mesa.
+ * Só redesenha quando algo muda (docs/arquitetura.md §5, desempenho).
+ */
+import * as THREE from 'three';
+import { limitesDaImagem, type Mapa, type XY } from '../motor';
+import {
+  AZIMUTE_INICIAL,
+  PASSO_DE_GIRO,
+  anguloMaisProximo,
+  azimuteAoTrocarDeVista,
+  azimuteNoPasso,
+  cimaDaCamera,
+  elevacaoDaVista,
+  indiceDoGiro,
+  interpolar,
+  limitarZoom,
+  posicaoDaCamera,
+  type EstadoCamera,
+  type Vista,
+} from './camera';
+
+/** Altura visível, em quadrados, com zoom 1. */
+const ALTURA_DA_VISTA = 24;
+const DISTANCIA_DA_CAMERA = 400;
+const DURACAO_ANIMACAO_MS = 350;
+const COR_FUNDO = 0x0e0d12;
+
+interface Animacao {
+  de: EstadoCamera;
+  para: EstadoCamera;
+  inicio: number;
+}
+
+interface Retangulo {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export class Mesa3D {
+  readonly renderer: THREE.WebGLRenderer;
+  private readonly cena = new THREE.Scene();
+  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly chao = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  private estado: EstadoCamera = {
+    alvoX: 0,
+    alvoZ: 0,
+    azimute: AZIMUTE_INICIAL,
+    elevacao: elevacaoDaVista('isometrica'),
+    zoom: 1,
+  };
+  private animacao: Animacao | null = null;
+  private pedido = 0;
+  private _vista: Vista = 'isometrica';
+
+  private piso: THREE.Mesh | null = null;
+  private textura: THREE.Texture | null = null;
+  private grid: THREE.LineSegments | null = null;
+  private previa: THREE.LineLoop | null = null;
+  private marcadores = new THREE.Group();
+  private limites: Retangulo = { x0: 0, y0: 0, x1: 20, y1: 20 };
+  private _gridVisivel = true;
+
+  /** Pixels à direita cobertos por um painel: o enquadramento centraliza o mapa no espaço livre. */
+  margemDireita = 0;
+
+  /** Chamado a cada mudança de câmera, para a interface acompanhar. */
+  aoMudarCamera: (() => void) | null = null;
+
+  constructor(private readonly recipiente: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setClearColor(COR_FUNDO);
+    recipiente.appendChild(this.renderer.domElement);
+    this.cena.add(this.marcadores);
+    new ResizeObserver(() => this.ajustarTamanho()).observe(recipiente);
+    this.ajustarTamanho();
+  }
+
+  /** Maior textura que a placa de vídeo aceita. */
+  get ladoMaximoDeTextura(): number {
+    return this.renderer.capabilities.maxTextureSize;
+  }
+
+  get vista(): Vista {
+    return this._vista;
+  }
+
+  get gridVisivel(): boolean {
+    return this._gridVisivel;
+  }
+
+  get zoom(): number {
+    return this.estado.zoom;
+  }
+
+  /** Giro atual em passos de 90° (0 a 3). */
+  get passoDeGiro(): number {
+    return indiceDoGiro((this.animacao?.para ?? this.estado).azimute, this._vista);
+  }
+
+  // ---------- Mapa ----------
+
+  /** Troca a imagem do piso e monta a cena do mapa. */
+  definirMapa(mapa: Mapa, imagem: HTMLCanvasElement | null): void {
+    this.textura?.dispose();
+    this.textura = null;
+    if (imagem) {
+      const t = new THREE.CanvasTexture(imagem);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      this.textura = t;
+    }
+    this.atualizarMapa(mapa);
+  }
+
+  /** Remonta piso e grid depois de uma mudança no mapa (por exemplo, o alinhamento). */
+  atualizarMapa(mapa: Mapa): void {
+    this.limites = mapa.piso
+      ? limitesDaImagem(mapa.piso)
+      : { x0: 0, y0: 0, x1: mapa.largura, y1: mapa.altura };
+    this.montarPiso();
+    this.montarGrid();
+    this.pedirDesenho();
+  }
+
+  private montarPiso(): void {
+    if (this.piso) {
+      this.cena.remove(this.piso);
+      this.piso.geometry.dispose();
+      (this.piso.material as THREE.Material).dispose();
+    }
+    const { x0, y0, x1, y1 } = this.limites;
+    const geo = new THREE.PlaneGeometry(x1 - x0, y1 - y0);
+    // O plano nasce de pé (XY); deitado, o topo da imagem fica do lado de −Z, que é o y menor do mapa.
+    geo.rotateX(-Math.PI / 2);
+    const mat = this.textura
+      ? new THREE.MeshBasicMaterial({ map: this.textura })
+      : new THREE.MeshBasicMaterial({ color: 0x3a3740 });
+    this.piso = new THREE.Mesh(geo, mat);
+    this.piso.position.set((x0 + x1) / 2, 0, (y0 + y1) / 2);
+    this.cena.add(this.piso);
+  }
+
+  private montarGrid(): void {
+    if (this.grid) {
+      this.cena.remove(this.grid);
+      this.grid.geometry.dispose();
+      (this.grid.material as THREE.Material).dispose();
+    }
+    const { x0, y0, x1, y1 } = this.limites;
+    const xs = Math.ceil(x0);
+    const xe = Math.floor(x1);
+    const ys = Math.ceil(y0);
+    const ye = Math.floor(y1);
+    const pontos: number[] = [];
+    const h = 0.01;
+    for (let x = xs; x <= xe; x++) pontos.push(x, h, y0, x, h, y1);
+    for (let y = ys; y <= ye; y++) pontos.push(x0, h, y, x1, h, y);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pontos, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0x7fe3ff,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    this.grid = new THREE.LineSegments(geo, mat);
+    this.grid.visible = this._gridVisivel;
+    this.grid.renderOrder = 1;
+    this.cena.add(this.grid);
+  }
+
+  definirGridVisivel(v: boolean): void {
+    this._gridVisivel = v;
+    if (this.grid) this.grid.visible = v;
+    this.pedirDesenho();
+  }
+
+  /** Retângulo de prévia do alinhamento (do primeiro clique até o cursor) e marcas dos cliques. */
+  mostrarPrevia(a: XY | null, b: XY | null): void {
+    if (this.previa) {
+      this.cena.remove(this.previa);
+      this.previa.geometry.dispose();
+      (this.previa.material as THREE.Material).dispose();
+      this.previa = null;
+    }
+    this.marcadores.clear();
+    const marca = (p: XY): void => {
+      const m = new THREE.Mesh(
+        new THREE.RingGeometry(0.08, 0.16, 24).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xffd34d, depthTest: false }),
+      );
+      m.position.set(p.x, 0.02, p.y);
+      m.renderOrder = 3;
+      this.marcadores.add(m);
+    };
+    if (a) marca(a);
+    if (a && b) {
+      marca(b);
+      const h = 0.02;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute([a.x, h, a.y, b.x, h, a.y, b.x, h, b.y, a.x, h, b.y], 3),
+      );
+      this.previa = new THREE.LineLoop(
+        geo,
+        new THREE.LineBasicMaterial({ color: 0xffd34d, depthTest: false }),
+      );
+      this.previa.renderOrder = 2;
+      this.cena.add(this.previa);
+    }
+    this.pedirDesenho();
+  }
+
+  // ---------- Câmera ----------
+
+  /** Ponto do chão sob o cursor, em quadrados do mapa. */
+  pontoNoChao(clienteX: number, clienteY: number): XY | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clienteX - r.left) / r.width) * 2 - 1,
+      -((clienteY - r.top) / r.height) * 2 + 1,
+    );
+    this.aplicarCamera(this.estado);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const p = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.chao, p) ? { x: p.x, y: p.z } : null;
+  }
+
+  /** Arrasta o mapa: o ponto do chão que estava sob o cursor continua sob ele. */
+  arrastar(deX: number, deY: number, paraX: number, paraY: number): void {
+    this.cancelarAnimacao();
+    const a = this.pontoNoChao(deX, deY);
+    const b = this.pontoNoChao(paraX, paraY);
+    if (!a || !b) return;
+    this.estado = {
+      ...this.estado,
+      alvoX: this.estado.alvoX + a.x - b.x,
+      alvoZ: this.estado.alvoZ + a.y - b.y,
+    };
+    this.mudouCamera();
+  }
+
+  /** Zoom em torno do cursor. */
+  zoomNoPonto(fator: number, clienteX: number, clienteY: number): void {
+    this.cancelarAnimacao();
+    const antes = this.pontoNoChao(clienteX, clienteY);
+    this.estado = { ...this.estado, zoom: limitarZoom(this.estado.zoom * fator) };
+    const depois = this.pontoNoChao(clienteX, clienteY);
+    if (antes && depois)
+      this.estado = {
+        ...this.estado,
+        alvoX: this.estado.alvoX + antes.x - depois.x,
+        alvoZ: this.estado.alvoZ + antes.y - depois.y,
+      };
+    this.mudouCamera();
+  }
+
+  /** Zoom em torno do centro da tela (botões + e −). */
+  zoomNoCentro(fator: number): void {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.zoomNoPonto(fator, r.left + r.width / 2, r.top + r.height / 2);
+  }
+
+  /** Gira 90° em torno do centro da tela. `sentido` = +1 (horário) ou −1. */
+  girar(sentido: 1 | -1): void {
+    const base = this.animacao?.para ?? this.estado;
+    this.animarPara({
+      ...base,
+      azimute: azimuteNoPasso(base.azimute, this._vista) + sentido * PASSO_DE_GIRO,
+    });
+  }
+
+  definirVista(v: Vista): void {
+    const base = this.animacao?.para ?? this.estado;
+    const azimute = azimuteAoTrocarDeVista(base.azimute, this._vista, v);
+    this._vista = v;
+    this.animarPara({ ...base, azimute, elevacao: elevacaoDaVista(v) });
+  }
+
+  /** Centraliza o mapa inteiro na tela. */
+  enquadrar(animado = true): void {
+    const base = this.animacao?.para ?? this.estado;
+    const { x0, y0, x1, y1 } = this.limites;
+    const alvo: EstadoCamera = { ...base, alvoX: (x0 + x1) / 2, alvoZ: (y0 + y1) / 2, zoom: 1 };
+    this.aplicarCamera(alvo);
+    const cantos = [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ].map(([x, z]) => new THREE.Vector3(x, 0, z).applyMatrix4(this.camera.matrixWorldInverse));
+    const largura = Math.max(...cantos.map((c) => c.x)) - Math.min(...cantos.map((c) => c.x));
+    const altura = Math.max(...cantos.map((c) => c.y)) - Math.min(...cantos.map((c) => c.y));
+    const larguraTela = Math.max(1, this.recipiente.clientWidth);
+    const margem = Math.min(this.margemDireita, larguraTela * 0.5);
+    const larguraUtil = (this.camera.right - this.camera.left) * (1 - margem / larguraTela);
+    const alturaUtil = this.camera.top - this.camera.bottom;
+    const zoom = limitarZoom(0.92 * Math.min(larguraUtil / largura, alturaUtil / altura));
+    // Desloca o alvo para a direita da tela, para o mapa ficar no meio do espaço livre.
+    const desvio = (margem / 2) * ((this.camera.right - this.camera.left) / zoom / larguraTela);
+    const final = {
+      ...alvo,
+      zoom,
+      alvoX: alvo.alvoX + desvio * Math.cos(alvo.azimute),
+      alvoZ: alvo.alvoZ - desvio * Math.sin(alvo.azimute),
+    };
+    if (animado) this.animarPara(final);
+    else {
+      this.cancelarAnimacao();
+      this.estado = final;
+      this.mudouCamera();
+    }
+  }
+
+  private animarPara(para: EstadoCamera): void {
+    const de = this.estado;
+    this.animacao = {
+      de,
+      para: { ...para, azimute: anguloMaisProximo(de.azimute, para.azimute) },
+      inicio: performance.now(),
+    };
+    this.pedirDesenho();
+  }
+
+  private cancelarAnimacao(): void {
+    if (!this.animacao) return;
+    this.estado = { ...this.animacao.para };
+    this.animacao = null;
+  }
+
+  private mudouCamera(): void {
+    this.aoMudarCamera?.();
+    this.pedirDesenho();
+  }
+
+  private aplicarCamera(e: EstadoCamera): void {
+    const [x, y, z] = posicaoDaCamera(e, DISTANCIA_DA_CAMERA);
+    const [ux, uy, uz] = cimaDaCamera(e);
+    this.camera.position.set(x, y, z);
+    this.camera.up.set(ux, uy, uz);
+    this.camera.lookAt(e.alvoX, 0, e.alvoZ);
+    if (this.camera.zoom !== e.zoom) {
+      this.camera.zoom = e.zoom;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.updateMatrixWorld();
+  }
+
+  private ajustarTamanho(): void {
+    const w = Math.max(1, this.recipiente.clientWidth);
+    const h = Math.max(1, this.recipiente.clientHeight);
+    this.renderer.setSize(w, h, false);
+    const meiaAltura = ALTURA_DA_VISTA / 2;
+    const meiaLargura = meiaAltura * (w / h);
+    Object.assign(this.camera, {
+      left: -meiaLargura,
+      right: meiaLargura,
+      top: meiaAltura,
+      bottom: -meiaAltura,
+    });
+    this.camera.updateProjectionMatrix();
+    this.pedirDesenho();
+  }
+
+  // ---------- Desenho ----------
+
+  pedirDesenho(): void {
+    if (this.pedido) return;
+    this.pedido = requestAnimationFrame((agora) => {
+      this.pedido = 0;
+      this.desenhar(agora);
+    });
+  }
+
+  private desenhar(agora: number): void {
+    if (this.animacao) {
+      const t = (agora - this.animacao.inicio) / DURACAO_ANIMACAO_MS;
+      this.estado = interpolar(this.animacao.de, this.animacao.para, t);
+      if (t >= 1) {
+        this.estado = { ...this.animacao.para };
+        this.animacao = null;
+      }
+      this.aoMudarCamera?.();
+    }
+    this.aplicarCamera(this.estado);
+    this.renderer.render(this.cena, this.camera);
+    if (this.animacao) this.pedirDesenho();
+  }
+}

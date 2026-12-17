@@ -1,0 +1,159 @@
+/**
+ * Formato do mapa (docs/arquitetura.md §3).
+ *
+ * Todas as coordenadas estão em QUADRADOS do grid (1 quadrado = 5 pés), não em pixels. A imagem do piso tem
+ * um alinhamento próprio, que converte pixels da imagem em quadrados; trocar a imagem por outra de maior
+ * resolução só muda esse alinhamento.
+ *
+ * Todo elemento tem `andar`, sempre 0 por enquanto, para o formato aguentar masmorras de vários andares.
+ */
+
+/** Versão do formato. Mudanças incompatíveis sobem o número e ganham conversão. */
+export const VERSAO_FORMATO = 1;
+
+/** Ponto em quadrados do grid: x para a direita, y para baixo (como na imagem). */
+export type Ponto = readonly [x: number, y: number];
+
+export interface XY {
+  x: number;
+  y: number;
+}
+
+/**
+ * Como a imagem do piso se encaixa no grid. `pxPorQuadrado` é o lado de um quadrado em pixels da imagem;
+ * (`origemX`, `origemY`) é o pixel da imagem onde fica o canto (0, 0) do grid.
+ */
+export interface Alinhamento {
+  pxPorQuadrado: number;
+  origemX: number;
+  origemY: number;
+}
+
+/** Imagem do piso. `chave` identifica o arquivo (no armazenamento local ou no R2). */
+export interface ImagemPiso {
+  chave: string;
+  /** Tamanho da imagem em pixels. */
+  larguraPx: number;
+  alturaPx: number;
+  alinhamento: Alinhamento;
+}
+
+/** Segmento que bloqueia visão e luz. `oid` marca os segmentos que pertencem a um mesmo objeto. */
+export interface Segmento {
+  a: Ponto;
+  b: Ponto;
+  oid?: string;
+}
+
+/** Coluna (círculo) ou bloco (retângulo) que bloqueia visão e luz. */
+export type Objeto =
+  | { id: string; k: 'c'; x: number; y: number; r: number }
+  | { id: string; k: 'r'; x1: number; y1: number; x2: number; y2: number };
+
+export interface Parede {
+  id: string;
+  a: Ponto;
+  b: Ponto;
+  /** Altura em quadrados. */
+  altura: number;
+  material: string;
+  andar: number;
+}
+
+export type TipoPorta = 'madeira' | 'ferro' | 'grade';
+
+/** Porta sobre uma parede, de A a B. Porta aberta não bloqueia visão nem luz. */
+export interface Porta {
+  id: string;
+  a: Ponto;
+  b: Ponto;
+  tipo: TipoPorta;
+  aberta: boolean;
+  trancada: boolean;
+  /** Porta secreta: para os jogadores, é parede comum até o mestre revelar. */
+  secreta: boolean;
+  andar: number;
+}
+
+/** Móvel ou objeto do catálogo do tema. */
+export interface Peca {
+  id: string;
+  modelo: string;
+  x: number;
+  y: number;
+  /** Giro em graus. */
+  giro: number;
+  escala: number;
+  bloqueiaVisao: boolean;
+  andar: number;
+}
+
+export interface Luz {
+  id: string;
+  x: number;
+  y: number;
+  /** Altura em quadrados. */
+  altura: number;
+  /** Alcance em quadrados. */
+  alcance: number;
+  /** Cor em hexadecimal, como `#ffb060`. */
+  cor: string;
+  acesa: boolean;
+  andar: number;
+}
+
+/** Como a miniatura aparece. A foto e o glTF próprios abrem espaço para a miniatura real fotografada. */
+export type Aparencia =
+  | { tipo: 'peao'; cor: string }
+  | { tipo: 'modelo'; modelo: string }
+  | { tipo: 'foto'; chave: string }
+  | { tipo: 'gltf'; chave: string };
+
+export interface Miniatura {
+  id: string;
+  nome: string;
+  lado: 'jogador' | 'criatura';
+  /** Tamanho em quadrados (1 = médio, 2 = grande). */
+  tamanho: number;
+  x: number;
+  y: number;
+  tocha: boolean;
+  /** Alcance da infravisão em quadrados; 0 = não tem. */
+  infravisao: number;
+  /** Sangue frio: invisível à infravisão. */
+  sangueFrio: boolean;
+  /** Sempre visível aos jogadores, mesmo no escuro ou sob a névoa. */
+  sempreVisivel: boolean;
+  aparencia: Aparencia;
+  andar: number;
+}
+
+export type TipoNota = 'sala' | 'armadilha' | 'tesouro' | 'segredo';
+
+export interface Nota {
+  id: string;
+  tipo: TipoNota;
+  x: number;
+  y: number;
+  titulo: string;
+  texto: string;
+  revelada: boolean;
+  andar: number;
+}
+
+export interface Mapa {
+  formato: typeof VERSAO_FORMATO;
+  id: string;
+  nome: string;
+  /** Tamanho em quadrados. */
+  largura: number;
+  altura: number;
+  tema: string;
+  piso: ImagemPiso | null;
+  paredes: Parede[];
+  portas: Porta[];
+  pecas: Peca[];
+  luzes: Luz[];
+  miniaturas: Miniatura[];
+  notas: Nota[];
+}

@@ -1,0 +1,404 @@
+/**
+ * Modo DM, parte 1a: abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste
+ * e giro (docs/arquitetura.md §7). O mapa ainda fica só na memória; salvar na nuvem é a parte 1e.
+ */
+import {
+  Historico,
+  PX_POR_QUADRADO_MINIMO,
+  alinhamentoInicial,
+  alinhamentoPorCantos,
+  criarMapa,
+  novoId,
+  quadradoParaPx,
+  realinhar,
+  type Alinhamento,
+  type Mapa,
+  type XY,
+} from '../motor';
+import { desenharMapaDeExemplo } from './exemplo';
+import { carregarImagem, tamanhoQueCabe } from './imagem';
+import { Mesa3D } from './mesa3d';
+
+const $ = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Elemento #${id} não encontrado.`);
+  return el as T;
+};
+
+const mesa = new Mesa3D($('mesa'));
+const painel = $('painel');
+
+/** Em telas largas, o painel fica sobre o mapa à direita; o enquadramento desconta esse espaço. */
+function atualizarMargem(): void {
+  mesa.margemDireita = painel.hidden || window.innerWidth <= 720 ? 0 : painel.offsetWidth + 24;
+}
+new ResizeObserver(atualizarMargem).observe(painel);
+const historico = new Historico<Mapa>();
+
+let mapa: Mapa | null = null;
+let imagem: HTMLCanvasElement | null = null;
+
+/** Alinhamento em andamento: `null` = desligado; `[]` = esperando o 1º canto; `[a]` = esperando o 2º. */
+let cantos: XY[] | null = null;
+
+const formatar = (n: number, casas = 1): string =>
+  n.toLocaleString('pt-BR', { maximumFractionDigits: casas });
+
+function status(texto: string): void {
+  $('status').textContent = texto;
+}
+
+// ---------- Abrir mapa ----------
+
+function abrirMapa(
+  nome: string,
+  canvas: HTMLCanvasElement,
+  larguraPx: number,
+  alturaPx: number,
+): void {
+  mapa = criarMapa(nome, {
+    chave: novoId(),
+    larguraPx,
+    alturaPx,
+    alinhamento: alinhamentoInicial(larguraPx),
+  });
+  imagem = canvas;
+  historico.limpar();
+  cancelarAlinhamento();
+  document.body.classList.add('com-mapa');
+  painel.hidden = false;
+  atualizarMargem();
+  mesa.definirMapa(mapa, imagem);
+  mesa.definirVista('isometrica');
+  mesa.enquadrar(false);
+  atualizarInterface();
+  status(`“${nome}” aberto. Agora alinhe o grid com o da imagem.`);
+}
+
+async function abrirArquivo(arquivo: File): Promise<void> {
+  status('Abrindo a imagem…');
+  try {
+    const img = await carregarImagem(arquivo, mesa.ladoMaximoDeTextura);
+    abrirMapa(arquivo.name.replace(/\.[^.]+$/, ''), img.canvas, img.larguraPx, img.alturaPx);
+    if (img.canvas.width < img.larguraPx)
+      status(
+        `Imagem grande: exibida com ${img.canvas.width} px de largura, o máximo desta placa de vídeo. O alinhamento usa o tamanho original.`,
+      );
+  } catch (e) {
+    status(e instanceof Error ? e.message : 'Não foi possível abrir a imagem.');
+  }
+}
+
+function abrirExemplo(): void {
+  const original = desenharMapaDeExemplo();
+  const t = tamanhoQueCabe(original.width, original.height, mesa.ladoMaximoDeTextura);
+  let canvas = original;
+  if (t.largura < original.width) {
+    canvas = document.createElement('canvas');
+    canvas.width = t.largura;
+    canvas.height = t.altura;
+    canvas.getContext('2d')?.drawImage(original, 0, 0, t.largura, t.altura);
+  }
+  abrirMapa('Mapa de exemplo', canvas, original.width, original.height);
+}
+
+const arquivo = $<HTMLInputElement>('arquivo');
+arquivo.addEventListener('change', () => {
+  const f = arquivo.files?.[0];
+  if (f) void abrirArquivo(f);
+  arquivo.value = '';
+});
+for (const id of ['abrir', 'vazio-abrir']) $(id).addEventListener('click', () => arquivo.click());
+for (const id of ['exemplo', 'vazio-exemplo']) $(id).addEventListener('click', abrirExemplo);
+
+// Arrastar e soltar um arquivo na janela.
+let arrastosDeArquivo = 0;
+const temArquivo = (e: DragEvent): boolean => !!e.dataTransfer?.types.includes('Files');
+window.addEventListener('dragenter', (e) => {
+  if (!temArquivo(e)) return;
+  arrastosDeArquivo++;
+  $('soltar').hidden = false;
+});
+window.addEventListener('dragleave', (e) => {
+  if (!temArquivo(e)) return;
+  arrastosDeArquivo = Math.max(0, arrastosDeArquivo - 1);
+  if (!arrastosDeArquivo) $('soltar').hidden = true;
+});
+window.addEventListener('dragover', (e) => {
+  if (temArquivo(e)) e.preventDefault();
+});
+window.addEventListener('drop', (e) => {
+  if (!temArquivo(e)) return;
+  e.preventDefault();
+  arrastosDeArquivo = 0;
+  $('soltar').hidden = true;
+  const f = e.dataTransfer?.files[0];
+  if (f) void abrirArquivo(f);
+});
+
+// ---------- Alinhamento do grid ----------
+
+function aplicarAlinhamento(al: Alinhamento): void {
+  if (!mapa?.piso) return;
+  historico.registrar(mapa);
+  mapa = realinhar(mapa, al);
+  mesa.atualizarMapa(mapa);
+  atualizarInterface();
+}
+
+function iniciarAlinhamento(): void {
+  if (!mapa) return;
+  cantos = [];
+  document.body.classList.add('alinhando');
+  mesa.definirVista('cima');
+  mesa.definirGridVisivel(true);
+  atualizarInterface();
+  status('Alinhar grid: clique num canto de um quadrado desenhado na imagem. Esc cancela.');
+}
+
+function cancelarAlinhamento(): void {
+  cantos = null;
+  document.body.classList.remove('alinhando');
+  mesa.mostrarPrevia(null, null);
+}
+
+function marcarCanto(p: XY): void {
+  if (!cantos || !mapa?.piso) return;
+  if (cantos.length === 0) {
+    cantos = [p];
+    mesa.mostrarPrevia(p, p);
+    const [nx, ny] = quadradosEntreCliques();
+    status(
+      nx === 1 && ny === 1
+        ? 'Agora clique no canto oposto do mesmo quadrado.'
+        : `Agora clique no canto oposto, ${nx} × ${ny} quadrados adiante.`,
+    );
+    return;
+  }
+  const [a] = cantos;
+  if (!a) return;
+  const al = mapa.piso.alinhamento;
+  const pa = quadradoParaPx(al, a.x, a.y);
+  const pb = quadradoParaPx(al, p.x, p.y);
+  const [nx, ny] = quadradosEntreCliques();
+  const novo = alinhamentoPorCantos(pa, pb, nx, ny);
+  cancelarAlinhamento();
+  if (!novo) {
+    status('Os cantos ficaram próximos demais. Tente de novo com mais zoom.');
+    return;
+  }
+  aplicarAlinhamento(novo);
+  mesa.enquadrar();
+  status(
+    `Grid alinhado: ${formatar(novo.pxPorQuadrado)} px por quadrado. Confira as linhas e use o ajuste fino se precisar.`,
+  );
+}
+
+function quadradosEntreCliques(): [number, number] {
+  const ler = (id: string): number =>
+    Math.max(1, Math.min(50, Math.round(Number($<HTMLInputElement>(id).value) || 1)));
+  return [ler('cliques-x'), ler('cliques-y')];
+}
+
+$('alinhar').addEventListener('click', () => {
+  if (cantos) cancelarAlinhamento();
+  else iniciarAlinhamento();
+  atualizarInterface();
+});
+
+function ajusteFino(): void {
+  if (!mapa?.piso) return;
+  const lado = Number($<HTMLInputElement>('lado').value);
+  const ox = Number($<HTMLInputElement>('origem-x').value);
+  const oy = Number($<HTMLInputElement>('origem-y').value);
+  if (!(lado >= PX_POR_QUADRADO_MINIMO) || !Number.isFinite(ox) || !Number.isFinite(oy)) {
+    atualizarInterface();
+    status(`O lado do quadrado precisa ter pelo menos ${PX_POR_QUADRADO_MINIMO} px.`);
+    return;
+  }
+  const atual = mapa.piso.alinhamento;
+  if (lado === atual.pxPorQuadrado && ox === atual.origemX && oy === atual.origemY) return;
+  aplicarAlinhamento({ pxPorQuadrado: lado, origemX: ox, origemY: oy });
+  status(`Ajuste aplicado: ${formatar(lado, 2)} px por quadrado.`);
+}
+for (const id of ['lado', 'origem-x', 'origem-y']) $(id).addEventListener('change', ajusteFino);
+
+// ---------- Desfazer ----------
+
+function desfazer(): void {
+  if (!mapa) return;
+  const anterior = historico.desfazer(mapa);
+  if (!anterior) return;
+  mapa = anterior;
+  mesa.atualizarMapa(mapa);
+  atualizarInterface();
+  status('Desfeito.');
+}
+
+function refazer(): void {
+  if (!mapa) return;
+  const proximo = historico.refazer(mapa);
+  if (!proximo) return;
+  mapa = proximo;
+  mesa.atualizarMapa(mapa);
+  atualizarInterface();
+  status('Refeito.');
+}
+
+$('desfazer').addEventListener('click', desfazer);
+$('refazer').addEventListener('click', refazer);
+
+// ---------- Câmera ----------
+
+const vistaIso = $('vista-iso');
+const vistaCima = $('vista-cima');
+vistaIso.addEventListener('click', () => {
+  mesa.definirVista('isometrica');
+  atualizarInterface();
+});
+vistaCima.addEventListener('click', () => {
+  mesa.definirVista('cima');
+  atualizarInterface();
+});
+$('girar-anti').addEventListener('click', () => mesa.girar(-1));
+$('girar-hor').addEventListener('click', () => mesa.girar(1));
+$('zoom-mais').addEventListener('click', () => mesa.zoomNoCentro(1.25));
+$('zoom-menos').addEventListener('click', () => mesa.zoomNoCentro(1 / 1.25));
+$('enquadrar').addEventListener('click', () => mesa.enquadrar());
+const mostrarGrid = $<HTMLInputElement>('mostrar-grid');
+mostrarGrid.addEventListener('change', () => mesa.definirGridVisivel(mostrarGrid.checked));
+
+mesa.aoMudarCamera = () => {
+  const giro = mesa.passoDeGiro * 90;
+  $('camera-info').textContent = mapa
+    ? `Zoom ${Math.round(mesa.zoom * 100)}% · ${mesa.vista === 'cima' ? 'de cima' : 'isométrica'}${giro ? `, girada ${giro}°` : ''}`
+    : '';
+};
+
+// Mouse e toque: arrastar move o mapa; clique, no modo de alinhamento, marca um canto; roda dá zoom.
+const tela = mesa.renderer.domElement;
+const ponteiros = new Map<number, { x: number; y: number }>();
+let inicioDoGesto: { x: number; y: number; moveu: boolean } | null = null;
+let distanciaDaPinca = 0;
+const LIMIAR_DE_CLIQUE = 5;
+
+tela.addEventListener('pointerdown', (e) => {
+  if (!mapa) return;
+  tela.setPointerCapture(e.pointerId);
+  ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ponteiros.size === 1) inicioDoGesto = { x: e.clientX, y: e.clientY, moveu: false };
+  if (ponteiros.size === 2) {
+    const [p, q] = [...ponteiros.values()];
+    if (p && q) distanciaDaPinca = Math.hypot(p.x - q.x, p.y - q.y);
+    if (inicioDoGesto) inicioDoGesto.moveu = true;
+  }
+});
+
+tela.addEventListener('pointermove', (e) => {
+  const anterior = ponteiros.get(e.pointerId);
+  if (cantos?.length === 1 && cantos[0]) {
+    const p = mesa.pontoNoChao(e.clientX, e.clientY);
+    if (p) mesa.mostrarPrevia(cantos[0], p);
+  }
+  if (!anterior) return;
+  ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ponteiros.size === 2) {
+    const [p, q] = [...ponteiros.values()];
+    if (!p || !q) return;
+    const d = Math.hypot(p.x - q.x, p.y - q.y);
+    if (distanciaDaPinca > 0)
+      mesa.zoomNoPonto(d / distanciaDaPinca, (p.x + q.x) / 2, (p.y + q.y) / 2);
+    distanciaDaPinca = d;
+    return;
+  }
+  if (
+    inicioDoGesto &&
+    !inicioDoGesto.moveu &&
+    Math.hypot(e.clientX - inicioDoGesto.x, e.clientY - inicioDoGesto.y) > LIMIAR_DE_CLIQUE
+  ) {
+    inicioDoGesto.moveu = true;
+    document.body.classList.add('arrastando');
+  }
+  if (inicioDoGesto?.moveu) mesa.arrastar(anterior.x, anterior.y, e.clientX, e.clientY);
+});
+
+function soltarPonteiro(e: PointerEvent): void {
+  if (!ponteiros.delete(e.pointerId)) return;
+  if (ponteiros.size === 0) {
+    const clique = inicioDoGesto && !inicioDoGesto.moveu && e.button === 0;
+    inicioDoGesto = null;
+    document.body.classList.remove('arrastando');
+    if (clique && cantos && e.type === 'pointerup') {
+      const p = mesa.pontoNoChao(e.clientX, e.clientY);
+      if (p) marcarCanto(p);
+    }
+  }
+  if (ponteiros.size < 2) distanciaDaPinca = 0;
+}
+tela.addEventListener('pointerup', soltarPonteiro);
+tela.addEventListener('pointercancel', soltarPonteiro);
+tela.addEventListener('contextmenu', (e) => e.preventDefault());
+tela.addEventListener(
+  'wheel',
+  (e) => {
+    if (!mapa) return;
+    e.preventDefault();
+    // Mouse com "degraus" e touchpad têm escalas diferentes; o expoente suaviza os dois.
+    const passo = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    mesa.zoomNoPonto(Math.exp(-passo * 0.0015), e.clientX, e.clientY);
+  },
+  { passive: false },
+);
+
+// ---------- Teclado ----------
+
+window.addEventListener('keydown', (e) => {
+  if (!mapa || e.target instanceof HTMLInputElement) return;
+  const ctrl = e.ctrlKey || e.metaKey;
+  const tecla = e.key.toLowerCase();
+  if (ctrl && tecla === 'z' && !e.shiftKey) desfazer();
+  else if (ctrl && (tecla === 'y' || (tecla === 'z' && e.shiftKey))) refazer();
+  else if (ctrl || e.altKey) return;
+  else if (tecla === 'q') mesa.girar(-1);
+  else if (tecla === 'e') mesa.girar(1);
+  else if (tecla === 'f') mesa.enquadrar();
+  else if (tecla === 't') {
+    mesa.definirVista(mesa.vista === 'cima' ? 'isometrica' : 'cima');
+    atualizarInterface();
+  } else if (tecla === 'g') {
+    mostrarGrid.checked = !mostrarGrid.checked;
+    mesa.definirGridVisivel(mostrarGrid.checked);
+  } else if (tecla === 'a') {
+    if (cantos) cancelarAlinhamento();
+    else iniciarAlinhamento();
+  } else if (tecla === 'escape' && cantos) {
+    cancelarAlinhamento();
+    status('Alinhamento cancelado.');
+  } else return;
+  e.preventDefault();
+  atualizarInterface();
+});
+
+// ---------- Interface ----------
+
+function atualizarInterface(): void {
+  vistaIso.setAttribute('aria-pressed', String(mesa.vista === 'isometrica'));
+  vistaCima.setAttribute('aria-pressed', String(mesa.vista === 'cima'));
+  $('alinhar').setAttribute('aria-pressed', String(!!cantos));
+  mostrarGrid.checked = mesa.gridVisivel;
+  $<HTMLButtonElement>('desfazer').disabled = !historico.podeDesfazer;
+  $<HTMLButtonElement>('refazer').disabled = !historico.podeRefazer;
+  const piso = mapa?.piso;
+  if (piso && mapa) {
+    const al = piso.alinhamento;
+    const arred = (n: number): string => String(Math.round(n * 100) / 100);
+    $<HTMLInputElement>('lado').value = arred(al.pxPorQuadrado);
+    $<HTMLInputElement>('origem-x').value = arred(al.origemX);
+    $<HTMLInputElement>('origem-y').value = arred(al.origemY);
+    $('dado-imagem').textContent = `${piso.larguraPx} × ${piso.alturaPx} px`;
+    $('dado-tamanho').textContent = `${mapa.largura} × ${mapa.altura} quadrados`;
+  }
+  mesa.aoMudarCamera?.();
+}
+
+atualizarInterface();
