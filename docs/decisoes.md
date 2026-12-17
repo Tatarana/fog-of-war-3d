@@ -17,6 +17,7 @@
 | 9 | 16/12/2026 | O mestre **escolhe** entre paredes da frente rebaixadas e transparentes | As duas formas entram na etapa 1; rebaixadas é o padrão proposto |
 | 10 | 16/12/2026 | Ordem das etapas aprovada | Substituída pela decisão 11 |
 | 11 | 17/12/2026 | Sem export do DungeonFog: `.df2vtt` vai para o backlog. Foco na importação de imagens 2D e nas ferramentas do mestre para ajustar e criar | Leitura de imagens sobe para a etapa 2. Nova ordem aprovada em 17/12/2026 |
+| 12 | 17/12/2026 | Nada instalado no PC do mestre: tudo no navegador. Mapas e campanhas salvos **na nuvem desde a etapa 1**, com login | Login e mapas na nuvem portados do cloud para a etapa 1, com cópia local. Worker, D1 e R2 próprios, sem dados do cloud |
 
 ### Regra da decisão 3
 

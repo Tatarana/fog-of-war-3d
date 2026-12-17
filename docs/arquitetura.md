@@ -6,9 +6,11 @@ Decisões já tomadas: [decisoes.md](decisoes.md).
 
 ## 1. Resumo
 
+**Nada é instalado.** Tudo roda no navegador (Chrome ou Edge), a partir de um site na Cloudflare. A masmorra é desenhada pela placa de vídeo do próprio computador, sem streaming de vídeo.
+
 Neste documento, **PC do mestre** é o computador que roda o Modo DM, seja de mesa ou portátil. **Notebook de jogador** é um segundo computador, separado, que só mostra a visão player.
 
-- O PC do mestre guarda o mapa, calcula a visão e decide o que os jogadores podem ver.
+- Mapas e campanhas ficam salvos na nuvem, com login. O PC do mestre mantém uma cópia local, calcula a visão e decide o que os jogadores podem ver.
 - A TV no HDMI é uma **segunda janela no mesmo PC**. Ela não precisa de rede.
 - O notebook de jogador mostra a mesma visão e recebe os mesmos dados pela rede.
 - A janela da TV e o notebook usam **a mesma página e as mesmas mensagens**. Só muda o transporte.
@@ -87,9 +89,20 @@ Regras do filtro, além das da decisão 3:
 | Linguagem e build | TypeScript + Vite + Vitest | Iguais ao `fog-of-war-cloud`; o porte é direto |
 | 3D | Three.js | Maduro, roda no navegador, lê glTF |
 | Interface | Sem framework, como no cloud | Pouca interface; a cena é o centro |
-| Armazenamento | IndexedDB + exportação em arquivo | Funciona sem internet |
+| Armazenamento | Nuvem desde a etapa 1: D1 para dados, R2 para imagens e modelos. Cópia local em IndexedDB com fila de sincronização | Troca de computador sem perder nada; a sessão continua se a internet cair |
+| Login | Google, portado do cloud, na etapa 1 | Já funciona em produção no cloud |
 | PC → TV | Segunda janela + `BroadcastChannel` | Sem rede nem servidor |
 | PC → notebook | Sala ao vivo na Cloudflare, portada do cloud | Já existe, com pareamento e controle de acesso |
+
+### Nuvem própria
+
+O projeto tem Worker, D1 e R2 próprios, separados dos do `fog-of-war-cloud`. O código de login, campanhas e mapas na nuvem é portado, mas os dados não se misturam. Assim, a campanha reservada à migração às cegas nunca aparece aqui.
+
+A mesma regra do cloud vale aqui: só ambiente local e produção.
+
+### Desenho no servidor (descartado)
+
+Desenhar a masmorra num servidor e mandar vídeo dispensaria uma boa placa no PC, mas piora a imagem, atrasa cada clique, custa por hora de servidor com placa de vídeo e trava a TV quando a internet oscila.
 
 ### Alternativa para o notebook: rede local
 
@@ -132,7 +145,7 @@ Nos dois casos: saída HDMI livre, Windows 10 ou 11 e Chrome ou Edge atualizado.
 | `client/editor/*` | — | Reescrever | Desenho e ponteiro são 2D; servem de referência de funções |
 | `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650 | Adaptar na etapa 4 | Sala, pareamento e reconexão |
 | `shared/protocolo.ts` | 93 | Reescrever | Passa de imagem coberta para peças descobertas |
-| Login, sessões, campanhas | — | Adaptar na etapa 4 | Só quando houver rede |
+| Login, sessões, campanhas, mapas na nuvem | — | Adaptar na etapa 1 | Inclui cache local e fila de sincronização |
 | `motor/arquivo-nevoa.ts` | 154 | Deixar para trás | Importar mapas antigos pode ser avaliado depois |
 
 Os testes do motor são portados junto com cada arquivo.
@@ -142,7 +155,7 @@ Os testes do motor são portados junto com cada arquivo.
 | Etapa | Entrega | Pronta quando |
 | --- | --- | --- |
 | **0. Base** | Projeto, testes e motor de visão portado | Os testes portados passam |
-| **1. Primeira sessão** | Abrir imagem, alinhar o grid, traçar paredes e portas à mão, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI |
+| **1. Primeira sessão** | Login, mapas salvos na nuvem, abrir imagem, alinhar o grid, traçar paredes e portas à mão, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI |
 | **2. Leitura de imagens** | Sugestão automática de paredes e portas, revisada pelo mestre | Nas imagens de exemplo, revisar é mais rápido que traçar à mão |
 | **3. Criar e detalhar** | Mapa do zero, sem imagem; peças estilizadas, temas, tochas com sombra | O mestre cria uma sala nova e troca o tema sem refazer o mapa |
 | **4. Notebook de jogador** | Sala ao vivo e pareamento | TV e notebook mostram a mesma cena |
