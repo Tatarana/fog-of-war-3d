@@ -15,7 +15,8 @@
 | 7 | 16/12/2026 | Peças **estilizadas**, como miniaturas de mesa | Kits com licença CC0 |
 | 8 | 16/12/2026 | Futuro: foto de uma miniatura real vira o avatar no jogo | O formato do mapa já prevê modelo próprio por miniatura |
 | 9 | 16/12/2026 | O mestre **escolhe** entre paredes da frente rebaixadas e transparentes | As duas formas entram na etapa 1; rebaixadas é o padrão proposto |
-| 10 | 16/12/2026 | Ordem das etapas aprovada | Ver §7 da arquitetura |
+| 10 | 16/12/2026 | Ordem das etapas aprovada | Substituída pela decisão 11 |
+| 11 | 17/12/2026 | Sem export do DungeonFog: `.df2vtt` vai para o backlog. Foco na importação de imagens 2D e nas ferramentas do mestre para ajustar e criar | Leitura de imagens sobe para a etapa 2; a nova ordem aguarda aprovação |
 
 ### Regra da decisão 3
 
@@ -27,9 +28,10 @@
 ## Em aberto
 
 - Aprovação da [arquitetura](arquitetura.md), incluindo o que será portado do `fog-of-war-cloud`.
-- Notebook de jogador: só na etapa 3 ou já na primeira versão; pela Cloudflare ou pela rede local.
+- Notebook de jogador: só na etapa 4 ou já na primeira versão; pela Cloudflare ou pela rede local.
 - Placa de vídeo do PC do mestre (o usuário não sabe); mínimo e ideal estimados na arquitetura.
-- Formato real do export do DungeonFog (`.df2vtt`), a conferir com um arquivo de exemplo.
+- Nova ordem das etapas.
+- 2 ou 3 imagens de mapa reais para testar a leitura.
 
 ## Restrição
 

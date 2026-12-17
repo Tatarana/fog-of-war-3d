@@ -130,9 +130,9 @@ Nos dois casos: saída HDMI livre, Windows 10 ou 11 e Chrome ou Edge atualizado.
 | `motor/selecao.ts` | 146 | Reescrever | Pressupõe tela 2D; em 3D o clique vira um raio na cena |
 | `motor/tipos.ts` | 107 | Reescrever | Substituído pelo formato do §3 |
 | `client/editor/*` | — | Reescrever | Desenho e ponteiro são 2D; servem de referência de funções |
-| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650 | Adaptar na etapa 3 | Sala, pareamento e reconexão |
+| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650 | Adaptar na etapa 4 | Sala, pareamento e reconexão |
 | `shared/protocolo.ts` | 93 | Reescrever | Passa de imagem coberta para peças descobertas |
-| Login, sessões, campanhas | — | Adaptar na etapa 3 | Só quando houver rede |
+| Login, sessões, campanhas | — | Adaptar na etapa 4 | Só quando houver rede |
 | `motor/arquivo-nevoa.ts` | 154 | Deixar para trás | Importar mapas antigos pode ser avaliado depois |
 
 Os testes do motor são portados junto com cada arquivo.
@@ -142,13 +142,45 @@ Os testes do motor são portados junto com cada arquivo.
 | Etapa | Entrega | Pronta quando |
 | --- | --- | --- |
 | **0. Base** | Projeto, testes e motor de visão portado | Os testes portados passam |
-| **1. Primeira sessão** | Abrir imagem ou `.df2vtt`, traçar paredes, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI |
-| **2. Masmorra detalhada** | Peças estilizadas, temas, tochas com sombra | Trocar o tema muda a masmorra sem refazer o mapa |
-| **3. Notebook de jogador** | Sala ao vivo e pareamento | TV e notebook mostram a mesma cena |
-| **4. Leitura de imagens** | Sugestão automática de paredes e portas | Revisar for mais rápido que traçar à mão |
-| **5. Miniatura real** | Foto vira avatar | Uma miniatura fotografada for reconhecível na mesa |
+| **1. Primeira sessão** | Abrir imagem, alinhar o grid, traçar paredes e portas à mão, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI |
+| **2. Leitura de imagens** | Sugestão automática de paredes e portas, revisada pelo mestre | Nas imagens de exemplo, revisar é mais rápido que traçar à mão |
+| **3. Criar e detalhar** | Mapa do zero, sem imagem; peças estilizadas, temas, tochas com sombra | O mestre cria uma sala nova e troca o tema sem refazer o mapa |
+| **4. Notebook de jogador** | Sala ao vivo e pareamento | TV e notebook mostram a mesma cena |
+| **5. Miniatura real** | Foto vira avatar | Uma miniatura fotografada é reconhecível na mesa |
 
-O modo 2D entra depois da etapa 2, se algum mapa precisar. A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança.
+A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança.
+
+### Ferramentas do mestre
+
+O mestre ajusta e cria na vista de cima e confere o resultado em 3D a qualquer momento.
+
+| Ferramenta | O que faz | Etapa |
+| --- | --- | --- |
+| Alinhar grid | Dois cliques nos cantos de um quadrado, com ajuste fino de tamanho e deslocamento | 1 |
+| Parede | Reta, sequência de pontos ou retângulo de sala. Os pontos grudam no grid e nas paredes vizinhas; diagonais são livres | 1 |
+| Porta e janela | Um clique sobre a parede; tipo, trancada e secreta no painel | 1 |
+| Editar | Selecionar, mover pontos, dividir, juntar e apagar paredes | 1 |
+| Desfazer e refazer | Vale para todas as ferramentas | 1 |
+| Revisar sugestões | Aceitar ou descartar uma por uma ou em grupo; as duvidosas aparecem destacadas | 2 |
+| Pincel de piso | Pinta ou apaga área de piso; as paredes são recalculadas pela borda | 2 |
+| Mapa do zero | Grid em branco, salas por retângulo ou pincel, piso de peças do tema | 3 |
+| Peças | Colocar, girar e escalar móveis e objetos do catálogo | 3 |
+
+### Leitura de imagens
+
+Roda no navegador do mestre, sem serviço externo. A imagem não sai do PC.
+
+1. **Grid:** acha o espaçamento pelas linhas que se repetem; o mestre confirma ou ajusta.
+2. **Piso e parede:** o mestre clica num trecho de piso e num de parede, como exemplo. O computador separa a imagem nessas duas classes pela cor e pela textura.
+3. **Paredes:** a borda do piso vira paredes, simplificadas e encaixadas no grid. Curvas viram trechos retos curtos.
+4. **Portas:** aberturas estreitas na parede e desenhos típicos de porta viram sugestões de baixa confiança, sempre para revisar.
+
+O detector atual do `fog-of-war-cloud` só acha linhas escuras retas e serve de base de comparação. Se a leitura não for boa o bastante nas imagens reais, um modelo de IA de visão entra como decisão à parte, porque provavelmente exigiria enviar a imagem para fora.
+
+### Backlog
+
+- Importar o `.df2vtt` do DungeonFog, quando houver como exportar.
+- Modo 2D, para mapas que não funcionarem bem em 3D.
 
 ## 8. Futuro: foto de miniatura real vira avatar
 
@@ -162,15 +194,16 @@ A versão completa provavelmente dependerá de um serviço externo, com custo po
 | Risco | Como reduzir |
 | --- | --- |
 | PC fraco para duas cenas | Medir cedo, na etapa 1, com qualidade ajustável |
-| `.df2vtt` diferente do esperado | Conferir com o arquivo de exemplo; traçar à mão funciona sem ele |
+| Imagens variadas demais para a leitura automática | Testar com imagens reais antes da etapa 2; o mestre sempre pode corrigir ou traçar à mão |
 | Isométrica esconder portas e miniaturas | Paredes da frente rebaixadas ou transparentes, à escolha do mestre, e giro de 90° |
-| Imagem pintada com sombras próprias destoar da luz 3D | Tema com piso de peças no lugar da imagem, na etapa 2 |
+| Imagem pintada com sombras próprias destoar da luz 3D | Tema com piso de peças no lugar da imagem, na etapa 3 |
 
 ## 10. Para aprovar
 
 1. Notebook pela Cloudflare (recomendado) ou pela rede local.
-2. Notebook só na etapa 3, com a primeira sessão usando apenas a TV no HDMI.
+2. Notebook só na etapa 4, com a primeira sessão usando apenas a TV no HDMI.
+3. Nova ordem das etapas, com a leitura de imagens logo depois da primeira sessão.
 
-Já respondido: paredes da frente à escolha do mestre; ordem das etapas aprovada.
+Já respondido: paredes da frente à escolha do mestre.
 
-**Falta saber:** placa de vídeo do PC do mestre. Não trava a aprovação.
+**Falta:** 2 ou 3 imagens de mapa reais, fora da campanha reservada, para testar a leitura. Placa de vídeo do PC do mestre. Nenhuma das duas trava a aprovação.
