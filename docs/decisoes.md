@@ -1,0 +1,36 @@
+# Decisões do projeto
+
+**Status:** definição de arquitetura. Nenhum código até a arquitetura ser aprovada.
+
+## Tomadas
+
+| # | Data | Decisão | Consequência |
+| --- | --- | --- | --- |
+| 1 | 16/12/2026 | Projeto novo e dedicado ao 3D, com repositório próprio | O `fog-of-war-cloud` serve de fonte para o que for útil e segue separado |
+| 2 | 16/12/2026 | O 3D é o modo principal | O 2D vem depois, como opção para mapas que não funcionarem bem em 3D |
+| 3 | 16/12/2026 | Telas e jogadores recebem **só as paredes já descobertas** | Ver a regra abaixo |
+| 4 | 16/12/2026 | O PC roda o **Modo DM**; uma TV no HDMI do mesmo PC mostra a **visão player**. Um notebook também poderá mostrar a visão player | A TV é uma segunda janela, sem rede |
+| 5 | 16/12/2026 | Vista **isométrica, estilo Diablo**, com o mestre controlando a câmera | |
+| 6 | 16/12/2026 | Primeira versão: abrir um mapa, mover miniaturas, abrir portas e revelar a névoa na TV | Etapa 1 da arquitetura |
+| 7 | 16/12/2026 | Peças **estilizadas**, como miniaturas de mesa | Kits com licença CC0 |
+| 8 | 16/12/2026 | Futuro: foto de uma miniatura real vira o avatar no jogo | O formato do mapa já prevê modelo próprio por miniatura |
+| 9 | 16/12/2026 | O mestre **escolhe** entre paredes da frente rebaixadas e transparentes | As duas formas entram na etapa 1; rebaixadas é o padrão proposto |
+| 10 | 16/12/2026 | Ordem das etapas aprovada | Ver §7 da arquitetura |
+
+### Regra da decisão 3
+
+- O filtro roda na máquina do mestre, antes do envio.
+- O que ainda não foi descoberto não sai, nem como peça oculta, contagem ou coordenada.
+- A textura do chão segue o mesmo recorte.
+- Criaturas escondidas, notas ocultas e textos de sala também nunca saem, como no `fog-of-war-cloud`.
+
+## Em aberto
+
+- Aprovação da [arquitetura](arquitetura.md), incluindo o que será portado do `fog-of-war-cloud`.
+- Notebook de jogador: só na etapa 3 ou já na primeira versão; pela Cloudflare ou pela rede local.
+- Placa de vídeo do PC do mestre (o usuário não sabe); mínimo e ideal estimados na arquitetura.
+- Formato real do export do DungeonFog (`.df2vtt`), a conferir com um arquivo de exemplo.
+
+## Restrição
+
+A campanha reservada à migração às cegas (item B-1 do `fog-of-war-cloud`) nunca entra neste projeto: nem em testes, nem em exemplos, nem em capturas de tela.

@@ -1,0 +1,176 @@
+# Fog of War 3D: arquitetura
+
+**Status:** rascunho para aprovação (16/12/2026). Nenhum código antes do "ok".
+
+Decisões já tomadas: [decisoes.md](decisoes.md).
+
+## 1. Resumo
+
+Neste documento, **PC do mestre** é o computador que roda o Modo DM, seja de mesa ou portátil. **Notebook de jogador** é um segundo computador, separado, que só mostra a visão player.
+
+- O PC do mestre guarda o mapa, calcula a visão e decide o que os jogadores podem ver.
+- A TV no HDMI é uma **segunda janela no mesmo PC**. Ela não precisa de rede.
+- O notebook de jogador mostra a mesma visão e recebe os mesmos dados pela rede.
+- A janela da TV e o notebook usam **a mesma página e as mesmas mensagens**. Só muda o transporte.
+
+```
+ PC do mestre
+ ┌─────────────────────────────────────────────────────────┐
+ │ Modo DM (/mestre)                                       │
+ │  mapa completo ─▶ motor de visão ─▶ filtro ─▶ pacote    │
+ │                                               │    │    │
+ │                             canal entre janelas    │    │
+ │                                               ▼    │    │
+ │ Visão player (/jogador) ──HDMI──▶ TV               │    │
+ └────────────────────────────────────────────────────┼────┘
+                                                      ▼
+                                  sala ao vivo ──▶ notebook (/jogador)
+```
+
+A janela da TV recebe só o pacote filtrado, mesmo estando no PC do mestre. Assim há um único caminho para testar e o notebook não exige uma segunda versão.
+
+## 2. Câmera e imagem
+
+- **Isométrica, estilo Diablo:** projeção ortográfica, inclinação fixa, zoom e arraste. O giro é em passos de 90°.
+- **O mestre controla a câmera da TV.** Ele tem a própria câmera e três opções para a TV: enviar o enquadramento atual, espelhar a dele ou seguir o grupo.
+- **Paredes da frente:** numa vista isométrica, elas tapam o interior da sala. O mestre escolhe entre **rebaixadas** (padrão) e **transparentes**, e pode trocar durante a sessão. A escolha vale também para a visão player.
+- **Área não descoberta:** vazio escuro, sem contorno. Área lembrada: peças esmaecidas, sem criaturas.
+- **Editar paredes:** o mestre alterna para uma vista de cima, mais precisa para traçar sobre a imagem.
+
+## 3. Formato do mapa
+
+Coordenadas em **quadrados do grid** (1 = 5 pés), não em pixels. Trocar a imagem por outra de maior resolução não desloca nada.
+
+| Elemento | Campos principais |
+| --- | --- |
+| Mapa | versão do formato, nome, tamanho, tema, imagem do piso e alinhamento com o grid |
+| Parede | ponto A, ponto B (diagonais valem), altura, material |
+| Porta | parede, tipo, aberta, trancada, **secreta** |
+| Peça | modelo, posição, giro, escala, se bloqueia visão |
+| Luz | posição, altura, alcance, cor, acesa |
+| Miniatura | nome, tamanho, posição, tocha, infravisão, **aparência** |
+| Nota | tipo, posição, texto, revelada |
+| Névoa e memória | máscaras em imagem, como no `fog-of-war-cloud` |
+
+- Altura, material e aparência têm padrão. Um mapa recém-importado já abre em 3D.
+- Todo elemento tem um campo de **andar**, sempre 0 por enquanto, para não quebrar o formato no futuro.
+
+### Aparência da miniatura
+
+Três tipos, para que a foto de miniatura real entre depois sem mudar o formato:
+
+1. **Peão ou modelo do kit:** primeira versão.
+2. **Foto recortada em pé**, como um display de papelão: barata e sem IA 3D.
+3. **Modelo 3D próprio (glTF):** é onde entra a miniatura real fotografada (§8).
+
+## 4. O que a visão player recebe
+
+O pacote começa com uma fotografia completa do que é visível e segue com as mudanças: peças novas, portas, miniaturas, luzes, máscara de visão, recortes do piso e câmera.
+
+Regras do filtro, além das da decisão 3:
+
+| Risco | Regra |
+| --- | --- |
+| Parede longa revela o tamanho da sala vizinha | Paredes são cortadas em trechos, e só saem os trechos vistos |
+| Porta secreta | Sai como parede comum até o mestre revelar |
+| Luz de sala não descoberta | Não é enviada, nem o brilho dela |
+| Numeração das peças revela quantas faltam | Identificadores aleatórios |
+| Limites da câmera revelam o tamanho do mapa | A visão player não recebe o tamanho total |
+| Imagem do piso com salas escondidas | Só saem os recortes descobertos; a imagem inteira, nunca |
+
+**Teste obrigatório:** um mapa de teste com segredos espalhados gera pacotes em várias situações, e o teste falha se qualquer segredo aparecer.
+
+## 5. Tecnologia
+
+| Parte | Escolha | Motivo |
+| --- | --- | --- |
+| Linguagem e build | TypeScript + Vite + Vitest | Iguais ao `fog-of-war-cloud`; o porte é direto |
+| 3D | Three.js | Maduro, roda no navegador, lê glTF |
+| Interface | Sem framework, como no cloud | Pouca interface; a cena é o centro |
+| Armazenamento | IndexedDB + exportação em arquivo | Funciona sem internet |
+| PC → TV | Segunda janela + `BroadcastChannel` | Sem rede nem servidor |
+| PC → notebook | Sala ao vivo na Cloudflare, portada do cloud | Já existe, com pareamento e controle de acesso |
+
+### Alternativa para o notebook: rede local
+
+Dispensa internet, mas o navegador não consegue ser servidor. Exigiria um programa nosso, um pequeno servidor a desenvolver e instalar no PC do mestre, e liberar o acesso no firewall do Windows. O notebook só abriria um endereço no navegador. Recomendo a Cloudflare; a rede local só vale a pena se a mesa costuma ficar sem internet.
+
+### Desempenho
+
+O PC desenha **duas cenas ao mesmo tempo**, a do mestre e a da TV. Por isso:
+
+- peças repetidas são desenhadas em lote;
+- só as luzes mais próximas do enquadramento projetam sombra;
+- há níveis de qualidade separados para a janela do mestre e a da TV;
+- a cena só é redesenhada quando algo muda, com as chamas em ritmo reduzido.
+
+### PC do mestre: mínimo e ideal
+
+Estimativas, a confirmar com medição na etapa 1.
+
+| | Mínimo | Ideal |
+| --- | --- | --- |
+| Placa de vídeo | Integrada recente: Intel Iris Xe ou AMD Radeon Vega 8 | Dedicada com 6 GB: GTX 1660, RTX 3050 ou superior |
+| Processador | 4 núcleos, de 2018 em diante | 6 núcleos ou mais |
+| Memória | 8 GB | 16 GB |
+| TV | 1080p | 1080p; para 4K nativo, RTX 3060 ou superior |
+| Resultado esperado | 30 quadros por segundo, poucas sombras | 60 quadros por segundo na TV, tochas com sombra |
+
+Nos dois casos: saída HDMI livre, Windows 10 ou 11 e Chrome ou Edge atualizado.
+
+## 6. O que reaproveitar do fog-of-war-cloud
+
+| Origem | Linhas | Uso | Observação |
+| --- | --- | --- | --- |
+| `motor/geometria.ts` | 150 | Como está | Polígono de visão e linha de visão; a visão continua calculada em planta |
+| `motor/cena.ts` | 201 | Adaptar | Regras de luz, infravisão e criaturas. Há limites em pixels, como o raio mínimo de 4, a converter para quadrados |
+| `motor/camadas.ts` | 267 | Adaptar | Máscaras de névoa, memória e escuridão, projetadas sobre a cena |
+| `motor/deteccao.ts` | 144 | Adaptar | Detector atual, limitado a linhas retas; base de comparação para o novo |
+| `motor/desfazer.ts` | 73 | Adaptar | Novo formato do mapa |
+| `motor/selecao.ts` | 146 | Reescrever | Pressupõe tela 2D; em 3D o clique vira um raio na cena |
+| `motor/tipos.ts` | 107 | Reescrever | Substituído pelo formato do §3 |
+| `client/editor/*` | — | Reescrever | Desenho e ponteiro são 2D; servem de referência de funções |
+| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650 | Adaptar na etapa 3 | Sala, pareamento e reconexão |
+| `shared/protocolo.ts` | 93 | Reescrever | Passa de imagem coberta para peças descobertas |
+| Login, sessões, campanhas | — | Adaptar na etapa 3 | Só quando houver rede |
+| `motor/arquivo-nevoa.ts` | 154 | Deixar para trás | Importar mapas antigos pode ser avaliado depois |
+
+Os testes do motor são portados junto com cada arquivo.
+
+## 7. Etapas
+
+| Etapa | Entrega | Pronta quando |
+| --- | --- | --- |
+| **0. Base** | Projeto, testes e motor de visão portado | Os testes portados passam |
+| **1. Primeira sessão** | Abrir imagem ou `.df2vtt`, traçar paredes, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI |
+| **2. Masmorra detalhada** | Peças estilizadas, temas, tochas com sombra | Trocar o tema muda a masmorra sem refazer o mapa |
+| **3. Notebook de jogador** | Sala ao vivo e pareamento | TV e notebook mostram a mesma cena |
+| **4. Leitura de imagens** | Sugestão automática de paredes e portas | Revisar for mais rápido que traçar à mão |
+| **5. Miniatura real** | Foto vira avatar | Uma miniatura fotografada for reconhecível na mesa |
+
+O modo 2D entra depois da etapa 2, se algum mapa precisar. A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança.
+
+## 8. Futuro: foto de miniatura real vira avatar
+
+1. **Versão simples:** uma foto, fundo removido, figura em pé sobre a base.
+2. **Versão completa:** fotos da miniatura passam por um gerador de 3D por IA, que devolve um glTF. Com uma foto só, a IA inventa as costas; com várias, erra menos.
+
+A versão completa provavelmente dependerá de um serviço externo, com custo por miniatura e envio das fotos para fora. Será uma decisão à parte, com teste em miniaturas reais.
+
+## 9. Riscos
+
+| Risco | Como reduzir |
+| --- | --- |
+| PC fraco para duas cenas | Medir cedo, na etapa 1, com qualidade ajustável |
+| `.df2vtt` diferente do esperado | Conferir com o arquivo de exemplo; traçar à mão funciona sem ele |
+| Isométrica esconder portas e miniaturas | Paredes da frente rebaixadas ou transparentes, à escolha do mestre, e giro de 90° |
+| Imagem pintada com sombras próprias destoar da luz 3D | Tema com piso de peças no lugar da imagem, na etapa 2 |
+
+## 10. Para aprovar
+
+1. Notebook pela Cloudflare (recomendado) ou pela rede local.
+2. Notebook só na etapa 3, com a primeira sessão usando apenas a TV no HDMI.
+
+Já respondido: paredes da frente à escolha do mestre; ordem das etapas aprovada.
+
+**Falta saber:** placa de vídeo do PC do mestre. Não trava a aprovação.
