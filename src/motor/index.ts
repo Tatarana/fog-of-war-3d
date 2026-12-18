@@ -4,4 +4,7 @@ export * from './mapa';
 export * from './geometria';
 export * from './visao';
 export * from './edicao';
+export * from './miniaturas';
+export * from './cena';
+export * from './camadas';
 export * from './desfazer';

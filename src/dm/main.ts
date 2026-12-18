@@ -1,7 +1,7 @@
 /**
  * Modo DM. Parte 1a: abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e
- * giro. Parte 1b: traçar paredes e portas (docs/arquitetura.md §7). O mapa ainda fica só na memória;
- * salvar na nuvem é a parte 1e.
+ * giro. Parte 1b: traçar paredes e portas. Parte 1c: miniaturas e névoa (docs/arquitetura.md §7). O mapa
+ * ainda fica só na memória; salvar na nuvem é a parte 1e.
  */
 import {
   Historico,
@@ -9,6 +9,7 @@ import {
   alinhamentoInicial,
   alinhamentoPorCantos,
   criarMapa,
+  escondidaDosJogadores,
   novoId,
   quadradoParaPx,
   realinhar,
@@ -21,6 +22,7 @@ import { Editor, type Ferramenta } from './editor';
 import { desenharMapaDeExemplo } from './exemplo';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { Mesa3D } from './mesa3d';
+import { Nevoa } from './nevoa';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -37,6 +39,41 @@ function atualizarMargem(): void {
 }
 new ResizeObserver(atualizarMargem).observe(painel);
 const historico = new Historico<Mapa>();
+const nevoa = new Nevoa();
+mesa.usarNevoa(nevoa.uniforms);
+
+/** Miniaturas destacadas e criaturas que os jogadores não veem agora. */
+let miniSelecionada: string | null = null;
+let miniSobre: string | null = null;
+let escondidas = new Set<string>();
+
+function atualizarMiniaturas(m: Mapa | null = mapa): void {
+  if (!m) return;
+  const a = nevoa.amostras();
+  escondidas = new Set(m.miniaturas.filter((t) => escondidaDosJogadores(m, t, a)).map((t) => t.id));
+  mesa.definirMiniaturas({ selecionada: miniSelecionada, sobre: miniSobre, escondidas });
+}
+
+/** Mostra um estado do mapa: recompõe a névoa e remonta a cena. */
+function mostrarMapa(m: Mapa): void {
+  nevoa.sincronizar(m);
+  nevoa.recompor(m);
+  mesa.atualizarMapa(m);
+  atualizarMiniaturas(m);
+}
+
+/** O pincel de névoa pode carimbar várias vezes por movimento; a recomposição sai uma vez por quadro. */
+let recomposicaoAgendada = 0;
+function agendarRecomposicao(): void {
+  if (recomposicaoAgendada) return;
+  recomposicaoAgendada = requestAnimationFrame(() => {
+    recomposicaoAgendada = 0;
+    if (!mapa) return;
+    nevoa.recompor(mapa);
+    atualizarMiniaturas();
+    mesa.pedirDesenho();
+  });
+}
 
 const editor = new Editor(
   {
@@ -45,15 +82,33 @@ const editor = new Editor(
     alterar(novo, mensagem, antes) {
       historico.registrar(antes ?? mapa ?? novo);
       mapa = novo;
-      mesa.atualizarMapa(mapa);
+      mostrarMapa(mapa);
       atualizarInterface();
       status(mensagem);
     },
     previsualizar(provisorio) {
-      mesa.atualizarMapa(provisorio);
+      mostrarMapa(provisorio);
     },
     status,
     aoMudarFerramenta: () => atualizarInterface(),
+    destacarMiniaturas(selecionada, sobre) {
+      miniSelecionada = selecionada;
+      miniSobre = sobre;
+      mesa.definirMiniaturas({ selecionada, sobre, escondidas });
+    },
+    aoMoverMiniatura(m, de, para) {
+      nevoa.marcarTrajeto(m, de, para);
+      agendarRecomposicao();
+    },
+    pintarNevoa(p, raio, revelar) {
+      nevoa.pincel(p, raio, revelar);
+      agendarRecomposicao();
+    },
+    nevoaTudo(revelar) {
+      nevoa.tudo(revelar);
+      agendarRecomposicao();
+      status(revelar ? 'Mapa inteiro revelado.' : 'Mapa inteiro coberto.');
+    },
   },
   $('painel-edicao'),
 );
@@ -86,6 +141,9 @@ function abrirMapa(
     alinhamento: alinhamentoInicial(larguraPx),
   });
   imagem = canvas;
+  nevoa.iniciar(mapa);
+  // Mapa novo: o primeiro passo é alinhar o grid.
+  $<HTMLDetailsElement>('painel-grid').open = true;
   historico.limpar();
   cancelarAlinhamento();
   editor.cancelar();
@@ -167,13 +225,14 @@ function aplicarAlinhamento(al: Alinhamento): void {
   if (!mapa?.piso) return;
   historico.registrar(mapa);
   mapa = realinhar(mapa, al);
-  mesa.atualizarMapa(mapa);
+  mostrarMapa(mapa);
   atualizarInterface();
 }
 
 function iniciarAlinhamento(): void {
   if (!mapa) return;
   editor.cancelar();
+  $<HTMLDetailsElement>('painel-grid').open = true;
   cantos = [];
   document.body.classList.add('alinhando');
   mesa.definirVista('cima');
@@ -258,7 +317,7 @@ function desfazer(): void {
   if (!anterior) return;
   mapa = anterior;
   editor.limparSelecao();
-  mesa.atualizarMapa(mapa);
+  mostrarMapa(mapa);
   atualizarInterface();
   status('Desfeito.');
 }
@@ -270,7 +329,7 @@ function refazer(): void {
   if (!proximo) return;
   mapa = proximo;
   editor.limparSelecao();
-  mesa.atualizarMapa(mapa);
+  mostrarMapa(mapa);
   atualizarInterface();
   status('Refeito.');
 }
@@ -293,6 +352,47 @@ ima.addEventListener('change', () => {
 });
 const corte = $<HTMLSelectElement>('corte');
 corte.addEventListener('change', () => mesa.definirModoCorte(corte.value as ModoCorte));
+
+// ---------- Névoa e visão ----------
+
+const mostrarNevoa = $<HTMLInputElement>('mostrar-nevoa');
+const comoJogadores = $<HTMLInputElement>('como-jogadores');
+const revelarAoMover = $<HTMLInputElement>('revelar-ao-mover');
+const lembrarVisto = $<HTMLInputElement>('lembrar-visto');
+const alcanceSemLuz = $<HTMLInputElement>('alcance-sem-luz');
+
+mostrarNevoa.addEventListener('change', () => {
+  nevoa.uniforms.uLigada.value = mostrarNevoa.checked || comoJogadores.checked ? 1 : 0;
+  mesa.pedirDesenho();
+});
+comoJogadores.addEventListener('change', () => {
+  const v = comoJogadores.checked;
+  mesa.definirComoJogadores(v);
+  nevoa.uniforms.uLigada.value = v || mostrarNevoa.checked ? 1 : 0;
+  // Os jogadores não veem o grid do mestre.
+  mesa.definirGridVisivel(!v && mostrarGrid.checked);
+  status(
+    v
+      ? 'Mostrando o que os jogadores veem. Desmarque para voltar à visão do mestre.'
+      : 'Visão do mestre.',
+  );
+  atualizarMiniaturas();
+});
+function mudarOpcoes(): void {
+  const alcance = Number(alcanceSemLuz.value);
+  nevoa.opcoes = {
+    revelarAoMover: revelarAoMover.checked,
+    lembrarVisto: lembrarVisto.checked,
+    alcanceSemLuz: Number.isFinite(alcance) && alcance > 0 ? alcance : nevoa.opcoes.alcanceSemLuz,
+  };
+  alcanceSemLuz.value = String(nevoa.opcoes.alcanceSemLuz);
+  agendarRecomposicao();
+}
+for (const el of [revelarAoMover, lembrarVisto, alcanceSemLuz])
+  el.addEventListener('change', mudarOpcoes);
+revelarAoMover.checked = nevoa.opcoes.revelarAoMover;
+lembrarVisto.checked = nevoa.opcoes.lembrarVisto;
+alcanceSemLuz.value = String(nevoa.opcoes.alcanceSemLuz);
 
 // ---------- Câmera ----------
 
@@ -336,7 +436,8 @@ tela.addEventListener('pointerdown', (e) => {
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ponteiros.size === 1) {
     inicioDoGesto = { x: e.clientX, y: e.clientY, moveu: false };
-    arrastoDoEditor = !cantos && e.button === 0 && editor.pressionar(e.clientX, e.clientY);
+    arrastoDoEditor =
+      !cantos && e.button === 0 && editor.pressionar(e.clientX, e.clientY, e.shiftKey);
   }
   if (ponteiros.size === 2) {
     const [p, q] = [...ponteiros.values()];

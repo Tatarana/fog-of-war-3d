@@ -133,20 +133,20 @@ Nos dois casos: saída HDMI livre, Windows 10 ou 11 e Chrome ou Edge atualizado.
 
 ## 6. O que reaproveitar do fog-of-war-cloud
 
-| Origem                                     | Linhas | Uso                | Observação                                                                                                       |
-| ------------------------------------------ | ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `motor/geometria.ts`                       | 150    | Como está          | Polígono de visão e linha de visão; a visão continua calculada em planta                                         |
-| `motor/cena.ts`                            | 201    | Adaptar            | Regras de luz, infravisão e criaturas. Há limites em pixels, como o raio mínimo de 4, a converter para quadrados |
-| `motor/camadas.ts`                         | 267    | Adaptar            | Máscaras de névoa, memória e escuridão, projetadas sobre a cena                                                  |
-| `motor/deteccao.ts`                        | 144    | Adaptar            | Detector atual, limitado a linhas retas; base de comparação para o novo                                          |
-| `motor/desfazer.ts`                        | 73     | Adaptar            | Novo formato do mapa                                                                                             |
-| `motor/selecao.ts`                         | 146    | Reescrever         | Pressupõe tela 2D; em 3D o clique vira um raio na cena                                                           |
-| `motor/tipos.ts`                           | 107    | Reescrever         | Substituído pelo formato do §3                                                                                   |
-| `client/editor/*`                          | —      | Reescrever         | Desenho e ponteiro são 2D; servem de referência de funções                                                       |
-| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650    | Adaptar na etapa 4 | Sala, pareamento e reconexão                                                                                     |
-| `shared/protocolo.ts`                      | 93     | Reescrever         | Passa de imagem coberta para peças descobertas                                                                   |
-| Login, sessões, campanhas, mapas na nuvem  | —      | Adaptar na etapa 1 | Inclui cache local e fila de sincronização                                                                       |
-| `motor/arquivo-nevoa.ts`                   | 154    | Deixar para trás   | Importar mapas antigos pode ser avaliado depois                                                                  |
+| Origem                                     | Linhas | Uso                | Observação                                                                                    |
+| ------------------------------------------ | ------ | ------------------ | --------------------------------------------------------------------------------------------- |
+| `motor/geometria.ts`                       | 150    | Como está          | Polígono de visão e linha de visão; a visão continua calculada em planta                      |
+| `motor/cena.ts`                            | 201    | Adaptado na 1c     | Luz, infravisão e criaturas escondidas, em quadrados. As regras das notas entram com as notas |
+| `motor/camadas.ts`                         | 267    | Adaptado na 1c     | Desenha em quadrados; ganhou a camada de visão atual, para a área lembrada aparecer esmaecida |
+| `motor/deteccao.ts`                        | 144    | Adaptar            | Detector atual, limitado a linhas retas; base de comparação para o novo                       |
+| `motor/desfazer.ts`                        | 73     | Adaptar            | Novo formato do mapa                                                                          |
+| `motor/selecao.ts`                         | 146    | Reescrever         | Pressupõe tela 2D; em 3D o clique vira um raio na cena                                        |
+| `motor/tipos.ts`                           | 107    | Reescrever         | Substituído pelo formato do §3                                                                |
+| `client/editor/*`                          | —      | Reescrever         | Desenho e ponteiro são 2D; servem de referência de funções                                    |
+| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650    | Adaptar na etapa 4 | Sala, pareamento e reconexão                                                                  |
+| `shared/protocolo.ts`                      | 93     | Reescrever         | Passa de imagem coberta para peças descobertas                                                |
+| Login, sessões, campanhas, mapas na nuvem  | —      | Adaptar na etapa 1 | Inclui cache local e fila de sincronização                                                    |
+| `motor/arquivo-nevoa.ts`                   | 154    | Deixar para trás   | Importar mapas antigos pode ser avaliado depois                                               |
 
 Os testes do motor são portados junto com cada arquivo.
 
@@ -163,13 +163,13 @@ Os testes do motor são portados junto com cada arquivo.
 
 A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é entregue em partes, cada uma testável no navegador:
 
-| Parte | O que dá para testar                                                                                                                   |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1a    | Abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e giro. **Feita**                                 |
-| 1b    | Traçar paredes e portas e vê-las subir em 3D na hora. **Feita**                                                                        |
-| 1c    | Colocar e mover miniaturas e ver a névoa se abrir conforme a visão delas. Aqui entram as regras de cena e as camadas de névoa do cloud |
-| 1d    | Abrir a janela da TV, que só mostra o que foi descoberto                                                                               |
-| 1e    | Login e mapas salvos na nuvem, já no endereço de produção                                                                              |
+| Parte | O que dá para testar                                                                                                                              |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1a    | Abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e giro. **Feita**                                            |
+| 1b    | Traçar paredes e portas e vê-las subir em 3D na hora. **Feita**                                                                                   |
+| 1c    | Colocar e mover miniaturas e ver a névoa se abrir conforme a visão delas. Aqui entram as regras de cena e as camadas de névoa do cloud. **Feita** |
+| 1d    | Abrir a janela da TV, que só mostra o que foi descoberto                                                                                          |
+| 1e    | Login e mapas salvos na nuvem, já no endereço de produção                                                                                         |
 
 De 1a a 1d, tudo roda só no computador local; a 1e coloca o site no ar.
 

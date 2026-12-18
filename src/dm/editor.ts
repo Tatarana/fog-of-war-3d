@@ -1,6 +1,7 @@
 /**
- * Ferramentas do mestre para paredes e portas (parte 1b): selecionar, parede, sala e porta.
- * As regras de edição ficam no motor (`motor/edicao.ts`); aqui só ficam o cursor, as guias e o painel.
+ * Ferramentas do mestre: selecionar, parede, sala e porta (parte 1b); miniatura e névoa (parte 1c).
+ * As regras de edição ficam no motor (`motor/edicao.ts` e `motor/miniaturas.ts`); aqui só ficam o cursor,
+ * as guias e o painel.
  */
 import {
   adicionarParedes,
@@ -20,7 +21,14 @@ import {
   segmentosDoRetangulo,
   trocarPortaPorParede,
   vaoDaPorta,
+  adicionarMiniatura,
+  apagarMiniatura,
+  atualizarMiniatura,
+  centroDoQuadrado,
+  miniaturaEm,
+  novaMiniatura,
   type Mapa,
+  type Miniatura,
   type Ponto,
   type RefPonta,
   type TipoAjuste,
@@ -30,7 +38,9 @@ import {
 } from '../motor';
 import type { Guias, Mesa3D } from './mesa3d';
 
-export type Ferramenta = 'selecionar' | 'parede' | 'sala' | 'porta';
+export type Ferramenta = 'selecionar' | 'parede' | 'sala' | 'porta' | 'miniatura' | 'nevoa';
+
+type TipoSelecionavel = TipoElemento | 'miniatura';
 
 /** O que o editor precisa do resto do aplicativo. */
 export interface ContextoEditor {
@@ -42,9 +52,17 @@ export interface ContextoEditor {
   previsualizar(provisorio: Mapa): void;
   status(texto: string): void;
   aoMudarFerramenta(): void;
+  /** Destaque das miniaturas (seleção e cursor). */
+  destacarMiniaturas(selecionada: string | null, sobre: string | null): void;
+  /** Uma miniatura foi arrastada de `de` até `para` (a memória guarda o caminho). */
+  aoMoverMiniatura(mapa: Mapa, de: XY, para: XY): void;
+  /** Pincel de névoa: revela ou cobre um círculo. */
+  pintarNevoa(p: XY, raio: number, revelar: boolean): void;
+  /** Revela ou cobre o mapa inteiro. */
+  nevoaTudo(revelar: boolean): void;
 }
 
-type Selecao = { tipo: TipoElemento; id: string } | { ponto: Ponto } | null;
+type Selecao = { tipo: TipoSelecionavel; id: string } | { ponto: Ponto } | null;
 
 /** Raio de captura do cursor, em pixels da tela. */
 const RAIO_PX = 12;
@@ -67,11 +85,26 @@ const DICAS: Record<Ferramenta, string> = {
   sala: 'Clique em dois cantos opostos para criar as quatro paredes de uma sala.',
   porta:
     'Clique sobre uma parede para pôr uma porta ou janela. Clique numa porta para abri-la ou fechá-la.',
+  miniatura:
+    'Clique num quadrado vazio para pôr uma miniatura. Arraste uma miniatura para movê-la; a névoa se abre conforme o que os jogadores veem.',
+  nevoa: 'Arraste para revelar. Com Shift, arraste para cobrir de novo.',
+};
+
+const NOMES_FERRAMENTA: Record<Ferramenta, string> = {
+  selecionar: 'Selecionar',
+  parede: 'Parede',
+  sala: 'Sala',
+  porta: 'Porta',
+  miniatura: 'Miniatura',
+  nevoa: 'Névoa',
 };
 
 export class Editor {
   ferramenta: Ferramenta = 'selecionar';
   tipoPorta: TipoPorta = 'madeira';
+  ladoMiniatura: Miniatura['lado'] = 'jogador';
+  /** Raio do pincel de névoa, em quadrados. */
+  raioPincel = 1.5;
   imaNoGrid = true;
   /** Alt pressionado: desliga todo ímã enquanto estiver apertado. */
   semIma = false;
@@ -80,6 +113,8 @@ export class Editor {
   private pontos: Ponto[] = [];
   private cursor: XY | null = null;
   private arrasto: { refs: RefPonta[]; antes: Mapa; atual: Mapa } | null = null;
+  private arrastoMini: { id: string; antes: Mapa; atual: Mapa; de: XY } | null = null;
+  private pintura: { revelar: boolean; ultimo: XY } | null = null;
 
   constructor(
     private readonly ctx: ContextoEditor,
@@ -95,7 +130,7 @@ export class Editor {
   }
 
   get arrastando(): boolean {
-    return !!this.arrasto;
+    return !!this.arrasto || !!this.arrastoMini || !!this.pintura;
   }
 
   escolher(f: Ferramenta): void {
@@ -109,10 +144,13 @@ export class Editor {
 
   /** Cancela o traçado em andamento. Devolve `true` se havia algo para cancelar. */
   cancelar(): boolean {
-    const havia = this.pontos.length > 0 || !!this.arrasto;
+    const havia = this.pontos.length > 0 || !!this.arrasto || !!this.arrastoMini;
     if (this.arrasto) this.ctx.previsualizar(this.arrasto.antes);
+    if (this.arrastoMini) this.ctx.previsualizar(this.arrastoMini.antes);
     this.pontos = [];
     this.arrasto = null;
+    this.arrastoMini = null;
+    this.pintura = null;
     this.atualizar();
     return havia;
   }
@@ -128,6 +166,8 @@ export class Editor {
   pairar(clienteX: number, clienteY: number): void {
     this.cursor = this.ctx.mesa.pontoNoChao(clienteX, clienteY);
     if (this.arrasto && this.cursor) this.arrastarPara(this.cursor);
+    if (this.arrastoMini && this.cursor) this.arrastarMiniatura(this.cursor);
+    if (this.pintura && this.cursor) this.pintarAte(this.cursor);
     this.atualizar(clienteX, clienteY);
   }
 
@@ -137,10 +177,23 @@ export class Editor {
   }
 
   /** Começo de um arrasto com o botão esquerdo. Devolve `true` se o editor ficou com ele. */
-  pressionar(clienteX: number, clienteY: number): boolean {
+  pressionar(clienteX: number, clienteY: number, shift = false): boolean {
     const mapa = this.ctx.obterMapa();
     const p = this.ctx.mesa.pontoNoChao(clienteX, clienteY);
-    if (!mapa || !p || this.ferramenta !== 'selecionar') return false;
+    if (!mapa || !p) return false;
+    if (this.ferramenta === 'nevoa') {
+      this.pintura = { revelar: !shift, ultimo: p };
+      this.ctx.pintarNevoa(p, this.raioPincel, !shift);
+      return true;
+    }
+    if (this.ferramenta !== 'selecionar' && this.ferramenta !== 'miniatura') return false;
+    const mini = this.miniaturaSob(mapa, p, clienteX, clienteY);
+    if (mini) {
+      this.arrastoMini = { id: mini.id, antes: mapa, atual: mapa, de: { x: mini.x, y: mini.y } };
+      this.selecao = { tipo: 'miniatura', id: mini.id };
+      return true;
+    }
+    if (this.ferramenta !== 'selecionar') return false;
     const ponta = pontaMaisProxima(mapa, p, this.raio());
     if (!ponta) return false;
     this.arrasto = { refs: ponta.refs, antes: mapa, atual: mapa };
@@ -149,6 +202,22 @@ export class Editor {
   }
 
   soltar(): void {
+    if (this.pintura) {
+      this.pintura = null;
+      this.atualizar();
+      return;
+    }
+    const am = this.arrastoMini;
+    if (am) {
+      this.arrastoMini = null;
+      const t = am.atual.miniaturas.find((q) => q.id === am.id);
+      if (am.atual !== am.antes && t) {
+        this.ctx.alterar(am.atual, `Miniatura movida: ${t.nome}.`, am.antes);
+        this.ctx.aoMoverMiniatura(am.atual, am.de, { x: t.x, y: t.y });
+      }
+      this.atualizar();
+      return;
+    }
     const a = this.arrasto;
     if (!a) return;
     this.arrasto = null;
@@ -168,7 +237,8 @@ export class Editor {
     if (this.ferramenta === 'selecionar') this.clicarSelecionar(mapa, p, clienteX, clienteY);
     else if (this.ferramenta === 'parede') this.clicarParede(mapa, p);
     else if (this.ferramenta === 'sala') this.clicarSala(mapa, p);
-    else this.clicarPorta(mapa, p, clienteX, clienteY);
+    else if (this.ferramenta === 'porta') this.clicarPorta(mapa, p, clienteX, clienteY);
+    else if (this.ferramenta === 'miniatura') this.clicarMiniatura(mapa, p, clienteX, clienteY);
     this.atualizar(clienteX, clienteY);
   }
 
@@ -182,7 +252,7 @@ export class Editor {
     const p = this.ctx.mesa.pontoNoChao(clienteX, clienteY);
     if (!mapa || !p || this.ferramenta !== 'selecionar') return;
     const alvo = this.elementoSob(mapa, p, clienteX, clienteY);
-    if (alvo?.tipo !== 'parede') return;
+    if (!alvo || alvo.tipo !== 'parede') return;
     // Com o ímã ligado, divide no cruzamento do grid mais próximo (projetado na parede).
     const q = alvo.ponto;
     const ponto = this.imaNoGrid && !this.semIma ? { x: Math.round(q.x), y: Math.round(q.y) } : q;
@@ -223,6 +293,8 @@ export class Editor {
       w: 'parede',
       r: 'sala',
       d: 'porta',
+      m: 'miniatura',
+      n: 'nevoa',
     };
     const f = atalhos[k];
     if (f) {
@@ -235,6 +307,11 @@ export class Editor {
   // ---------- Ferramentas ----------
 
   private clicarSelecionar(mapa: Mapa, p: XY, cx: number, cy: number): void {
+    const mini = this.miniaturaSob(mapa, p, cx, cy);
+    if (mini) {
+      this.selecao = { tipo: 'miniatura', id: mini.id };
+      return;
+    }
     const ponta = pontaMaisProxima(mapa, p, this.raio());
     if (ponta) this.selecao = { ponto: ponta.ponto };
     else {
@@ -335,10 +412,67 @@ export class Editor {
       this.ctx.alterar(m, 'Canto apagado.');
       return;
     }
+    if (s.tipo === 'miniatura') {
+      const t = mapa.miniaturas.find((q) => q.id === s.id);
+      this.ctx.alterar(
+        apagarMiniatura(mapa, s.id),
+        `Miniatura retirada: ${t?.nome ?? 'sem nome'}.`,
+      );
+      return;
+    }
     this.ctx.alterar(
       apagar(mapa, s.tipo, s.id),
       s.tipo === 'parede' ? 'Parede apagada.' : 'Porta apagada; o vão ficou livre.',
     );
+  }
+
+  private clicarMiniatura(mapa: Mapa, p: XY, cx: number, cy: number): void {
+    const existente = this.miniaturaSob(mapa, p, cx, cy);
+    if (existente) {
+      this.selecao = { tipo: 'miniatura', id: existente.id };
+      return;
+    }
+    const lugar = this.semIma ? p : centroDoQuadrado(p, 1);
+    const t = novaMiniatura(mapa, this.ladoMiniatura, lugar);
+    this.selecao = { tipo: 'miniatura', id: t.id };
+    this.ctx.alterar(adicionarMiniatura(mapa, t), `Miniatura colocada: ${t.nome}.`);
+  }
+
+  private arrastarMiniatura(p: XY): void {
+    const a = this.arrastoMini;
+    if (!a) return;
+    const t = a.antes.miniaturas.find((q) => q.id === a.id);
+    if (!t) return;
+    const lugar = this.imaNoGrid && !this.semIma ? centroDoQuadrado(p, t.tamanho) : p;
+    if (lugar.x === t.x && lugar.y === t.y && a.atual === a.antes) return;
+    a.atual = atualizarMiniatura(a.antes, a.id, lugar);
+    this.ctx.previsualizar(a.atual);
+  }
+
+  /** Pincel contínuo: carimba ao longo do caminho, para não deixar falhas num arrasto rápido. */
+  private pintarAte(p: XY): void {
+    const pt = this.pintura;
+    if (!pt) return;
+    const passo = Math.max(0.1, this.raioPincel / 3);
+    const d = Math.hypot(p.x - pt.ultimo.x, p.y - pt.ultimo.y);
+    const n = Math.max(1, Math.ceil(d / passo));
+    for (let i = 1; i <= n; i++)
+      this.ctx.pintarNevoa(
+        {
+          x: pt.ultimo.x + ((p.x - pt.ultimo.x) * i) / n,
+          y: pt.ultimo.y + ((p.y - pt.ultimo.y) * i) / n,
+        },
+        this.raioPincel,
+        pt.revelar,
+      );
+    pt.ultimo = p;
+  }
+
+  /** Miniatura sob o cursor: primeiro pelo 3D (acerta o corpo do peão), depois pela planta. */
+  private miniaturaSob(mapa: Mapa, p: XY, cx: number, cy: number): Miniatura | null {
+    const hit = this.ctx.mesa.objetoSob(cx, cy);
+    if (hit?.tipo === 'miniatura') return mapa.miniaturas.find((t) => t.id === hit.id) ?? null;
+    return miniaturaEm(mapa, p, this.raio() * 0.5);
   }
 
   // ---------- Apoio ----------
@@ -360,7 +494,7 @@ export class Editor {
     cy: number,
   ): { tipo: TipoElemento; id: string; ponto: XY } | null {
     const hit = this.ctx.mesa.objetoSob(cx, cy);
-    if (hit) return hit;
+    if (hit && hit.tipo !== 'miniatura') return { tipo: hit.tipo, id: hit.id, ponto: hit.ponto };
     const el = elementoMaisProximo(mapa, p, this.raio());
     return el ? { tipo: el.tipo, id: el.id, ponto: p } : null;
   }
@@ -380,6 +514,7 @@ export class Editor {
     const mesa = this.ctx.mesa;
     const guias: Guias = { linhas: [], marcas: [] };
     let sobre: { tipo: TipoElemento; id: string } | null = null;
+    let miniSobre: string | null = null;
 
     if (mapa && this.cursor && !this.arrasto) {
       const c = this.cursor;
@@ -405,23 +540,46 @@ export class Editor {
         const w = el?.tipo === 'parede' ? mapa.paredes.find((q) => q.id === el.id) : undefined;
         const vao = w && el ? vaoDaPorta(w, el.ponto) : null;
         if (vao) guias.linhas.push({ pontos: vao.map(paraXY), cor: COR_PORTA });
-      } else if (this.ferramenta === 'selecionar' && temCursorNaTela) {
-        const ponta = pontaMaisProxima(mapa, c, this.raio());
-        if (ponta) guias.marcas.push({ p: paraXY(ponta.ponto), cor: COR_PONTA });
-        else {
-          const el = this.elementoSob(mapa, c, clienteX, clienteY);
-          if (el) sobre = el;
+      } else if (
+        (this.ferramenta === 'selecionar' || this.ferramenta === 'miniatura') &&
+        temCursorNaTela
+      ) {
+        const mini = this.miniaturaSob(mapa, c, clienteX, clienteY);
+        if (mini) miniSobre = mini.id;
+        else if (this.ferramenta === 'selecionar') {
+          const ponta = pontaMaisProxima(mapa, c, this.raio());
+          if (ponta) guias.marcas.push({ p: paraXY(ponta.ponto), cor: COR_PONTA });
+          else {
+            const el = this.elementoSob(mapa, c, clienteX, clienteY);
+            if (el) sobre = el;
+          }
+        } else {
+          const lugar = this.semIma ? c : centroDoQuadrado(c, 1);
+          guias.marcas.push({ p: lugar, raio: 0.45 });
         }
+      } else if (this.ferramenta === 'nevoa') {
+        // Contorno do pincel.
+        const n = 40;
+        guias.linhas.push({
+          pontos: Array.from({ length: n }, (_, i) => ({
+            x: c.x + this.raioPincel * Math.cos((2 * Math.PI * i) / n),
+            y: c.y + this.raioPincel * Math.sin((2 * Math.PI * i) / n),
+          })),
+          fechar: true,
+          cor: this.pintura && !this.pintura.revelar ? 0x7fa7ff : COR_PONTA,
+        });
       }
     }
 
     // Pontas da seleção.
     const s = this.selecao;
     let destaque: { tipo: TipoElemento; id: string } | null = null;
+    let miniSelecionada: string | null = null;
     if (mapa && s) {
       if ('ponto' in s) guias.marcas.push({ p: paraXY(s.ponto), raio: 0.22 });
+      else if (s.tipo === 'miniatura') miniSelecionada = s.id;
       else {
-        destaque = s;
+        destaque = { tipo: s.tipo, id: s.id };
         for (const q of pontasDoElemento(mapa, s.tipo, s.id))
           guias.marcas.push({ p: q, raio: 0.12 });
       }
@@ -433,6 +591,7 @@ export class Editor {
     }
     mesa.mostrarGuias(guias);
     mesa.destacar(destaque, sobre);
+    this.ctx.destacarMiniaturas(miniSelecionada, miniSobre);
     this.desenharPainel(mapa);
   }
 
@@ -475,16 +634,25 @@ export class Editor {
     acoes.className = 'acoes-painel';
 
     if (!mapa || !s) {
-      titulo(
-        {
-          selecionar: 'Selecionar',
-          parede: 'Parede',
-          sala: 'Sala',
-          porta: 'Porta',
-        }[this.ferramenta],
-      );
+      titulo(NOMES_FERRAMENTA[this.ferramenta]);
       texto(this.dica);
       if (this.ferramenta === 'porta') p.append(this.campoTipoPorta());
+      if (this.ferramenta === 'miniatura') p.append(this.campoLado());
+      if (this.ferramenta === 'nevoa') {
+        p.append(
+          campoNumero('Raio do pincel (quadrados)', this.raioPincel, 0.25, 10, 0.25, (v) => {
+            this.raioPincel = v;
+          }),
+        );
+        botao('Revelar tudo', () => this.ctx.nevoaTudo(true));
+        botao('Cobrir tudo', () => {
+          if (
+            window.confirm('Cobrir o mapa inteiro? A memória do que já foi visto também é apagada.')
+          )
+            this.ctx.nevoaTudo(false);
+        });
+        p.append(acoes);
+      }
       if (mapa)
         texto(
           `${mapa.paredes.length} paredes e ${mapa.portas.length} portas neste mapa.`,
@@ -508,6 +676,74 @@ export class Editor {
         !juntar,
       );
       botao('Apagar', () => this.apagarSelecao());
+      p.append(acoes);
+      return;
+    }
+
+    if (s.tipo === 'miniatura') {
+      const t = mapa.miniaturas.find((q) => q.id === s.id);
+      if (!t) return;
+      const mudar = (m: Partial<Miniatura>, msg = 'Miniatura alterada.'): void =>
+        this.ctx.alterar(atualizarMiniatura(mapa, t.id, m), msg);
+      titulo(t.nome);
+      const nome = document.createElement('label');
+      nome.className = 'linha';
+      const rot = document.createElement('span');
+      rot.textContent = 'Nome';
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.value = t.nome;
+      inp.maxLength = 40;
+      inp.className = 'texto';
+      inp.addEventListener('change', () => {
+        const v = inp.value.trim();
+        if (v) mudar({ nome: v }, 'Nome alterado.');
+        else inp.value = t.nome;
+      });
+      nome.append(rot, inp);
+      p.append(
+        nome,
+        this.campoLado(t.lado, (lado) => mudar({ lado }, 'Lado alterado.')),
+      );
+      const cor = document.createElement('label');
+      cor.className = 'linha';
+      const rc = document.createElement('span');
+      rc.textContent = 'Cor';
+      const ic = document.createElement('input');
+      ic.type = 'color';
+      ic.value = t.aparencia.tipo === 'peao' ? t.aparencia.cor : '#9aa0aa';
+      ic.addEventListener('change', () => mudar({ aparencia: { tipo: 'peao', cor: ic.value } }));
+      cor.append(rc, ic);
+      p.append(
+        cor,
+        campoNumero('Tamanho (quadrados)', t.tamanho, 1, 4, 1, (v) => mudar({ tamanho: v })),
+      );
+      const marcarMini = (
+        rotulo: string,
+        valor: boolean,
+        m: (v: boolean) => Partial<Miniatura>,
+      ): void => {
+        const l = document.createElement('label');
+        l.className = 'alternar linha-marcar';
+        const c = document.createElement('input');
+        c.type = 'checkbox';
+        c.checked = valor;
+        c.addEventListener('change', () => mudar(m(c.checked)));
+        l.append(c, ` ${rotulo}`);
+        p.append(l);
+      };
+      marcarMini('Tocha (8 quadrados de luz)', t.tocha, (v) => ({ tocha: v }));
+      if (t.lado === 'jogador')
+        p.append(
+          campoNumero('Infravisão (quadrados)', t.infravisao, 0, 24, 1, (v) =>
+            mudar({ infravisao: v }),
+          ),
+        );
+      else {
+        marcarMini('Sangue frio (escapa da infravisão)', t.sangueFrio, (v) => ({ sangueFrio: v }));
+        marcarMini('Sempre visível aos jogadores', t.sempreVisivel, (v) => ({ sempreVisivel: v }));
+      }
+      botao('Retirar do mapa', () => this.apagarSelecao());
       p.append(acoes);
       return;
     }
@@ -571,6 +807,34 @@ export class Editor {
     });
     botao('Apagar', () => this.apagarSelecao());
     p.append(acoes);
+  }
+
+  private campoLado(
+    valor: Miniatura['lado'] = this.ladoMiniatura,
+    mudar?: (l: Miniatura['lado']) => void,
+  ): HTMLElement {
+    const l = document.createElement('label');
+    l.className = 'linha';
+    const nome = document.createElement('span');
+    nome.textContent = 'Lado';
+    const sel = document.createElement('select');
+    for (const [v, t] of [
+      ['jogador', 'Jogador'],
+      ['criatura', 'Criatura ou PdM'],
+    ] as const) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = t;
+      o.selected = v === valor;
+      sel.append(o);
+    }
+    sel.addEventListener('change', () => {
+      const v = sel.value as Miniatura['lado'];
+      if (mudar) mudar(v);
+      else this.ladoMiniatura = v;
+    });
+    l.append(nome, sel);
+    return l;
   }
 
   private campoTipoPorta(

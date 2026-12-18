@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { Mapa, Parede, Porta, XY } from '../motor';
 import { ALTURA_REBAIXADA, naFrente, type ModoCorte } from './corte';
+import { aplicarNevoa, type UniformsNevoa } from './nevoa';
 
 /** Espessura da parede, em quadrados. */
 export const ESPESSURA = 0.2;
@@ -78,6 +79,13 @@ export class CamadaDeParedes {
     fantasma: material(CORES.parede, true),
   };
 
+  /** Liga a máscara de névoa nos materiais de parede e porta (os de destaque ficam de fora). */
+  aplicarNevoa(u: UniformsNevoa): void {
+    const m = this.materiais;
+    for (const mat of [m.parede, m.madeira, m.ferro, m.grade, m.vidro, m.secreta, m.fantasma])
+      aplicarNevoa(mat, u);
+  }
+
   get modoCorte(): ModoCorte {
     return this.modo;
   }
@@ -87,7 +95,7 @@ export class CamadaDeParedes {
   }
 
   /** Remonta todas as paredes e portas. O mapa tem no máximo centenas delas: refazer tudo é barato. */
-  montar(mapa: Mapa, selecao: Destaque, sobre: Destaque): void {
+  montar(mapa: Mapa, selecao: Destaque, sobre: Destaque, comoJogadores = false): void {
     this.grupo.clear();
     this.pecas = [];
     const marca = (tipo: 'parede' | 'porta', id: string): THREE.Material | null => {
@@ -96,7 +104,16 @@ export class CamadaDeParedes {
       return null;
     };
     for (const w of mapa.paredes) this.montarParede(w, marca('parede', w.id));
-    for (const p of mapa.portas) this.montarPorta(p, marca('porta', p.id));
+    for (const p of mapa.portas) {
+      // Para os jogadores, a porta secreta fechada é parede comum.
+      if (comoJogadores && p.secreta && !p.aberta)
+        this.montarParede(
+          { id: p.id, a: p.a, b: p.b, altura: 2, material: 'pedra', andar: p.andar },
+          null,
+          'porta',
+        );
+      else this.montarPorta(p, marca('porta', p.id));
+    }
   }
 
   private registrar(
@@ -120,7 +137,11 @@ export class CamadaDeParedes {
     });
   }
 
-  private montarParede(w: Parede, destaque: THREE.Material | null): void {
+  private montarParede(
+    w: Parede,
+    destaque: THREE.Material | null,
+    tipo: 'parede' | 'porta' = 'parede',
+  ): void {
     const dx = w.b[0] - w.a[0];
     const dz = w.b[1] - w.a[1];
     const comprimento = Math.hypot(dx, dz);
@@ -129,7 +150,7 @@ export class CamadaDeParedes {
     m.scale.set(comprimento + ESPESSURA, w.altura, ESPESSURA);
     m.position.set((w.a[0] + w.b[0]) / 2, 0, (w.a[1] + w.b[1]) / 2);
     m.rotation.y = -Math.atan2(dz, dx);
-    this.registrar(m, [m], 'parede', w.id, w.a, w.b);
+    this.registrar(m, [m], tipo, w.id, w.a, w.b);
   }
 
   private montarPorta(p: Porta, destaque: THREE.Material | null): void {

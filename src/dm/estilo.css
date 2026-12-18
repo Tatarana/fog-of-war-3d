@@ -306,6 +306,13 @@ body.com-mapa .vazio {
   border-bottom: 1px solid var(--borda);
 }
 
+#painel-nevoa {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--borda);
+}
+
+#painel-nevoa summary,
 #painel-grid summary {
   cursor: pointer;
   font-weight: 600;
@@ -354,4 +361,15 @@ body.alinhando #status {
     width: auto;
     max-height: 45%;
   }
+}
+
+.linha input.texto {
+  width: 140px;
+  text-align: left;
+}
+
+.linha input[type='color'] {
+  width: 48px;
+  height: 28px;
+  padding: 2px;
 }

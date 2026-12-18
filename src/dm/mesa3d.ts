@@ -5,7 +5,11 @@
 import * as THREE from 'three';
 import { limitesDaImagem, type Mapa, type XY } from '../motor';
 import type { ModoCorte } from './corte';
+import { CamadaDeMiniaturas, type OpcoesMiniaturas } from './miniaturas3d';
+import { aplicarNevoa, type UniformsNevoa } from './nevoa';
 import { CamadaDeParedes, type Destaque } from './paredes3d';
+
+export type TipoObjeto = 'parede' | 'porta' | 'miniatura';
 import {
   AZIMUTE_INICIAL,
   PASSO_DE_GIRO,
@@ -70,6 +74,15 @@ export class Mesa3D {
   private grid: THREE.LineSegments | null = null;
   private readonly guias = new THREE.Group();
   readonly paredes = new CamadaDeParedes();
+  readonly miniaturas = new CamadaDeMiniaturas();
+  private uniformsNevoa: UniformsNevoa | null = null;
+  private _comoJogadores = false;
+  private opMiniaturas: OpcoesMiniaturas = {
+    selecionada: null,
+    sobre: null,
+    escondidas: new Set(),
+    comoJogadores: false,
+  };
   private mapa: Mapa | null = null;
   private selecao: Destaque = null;
   private sobre: Destaque = null;
@@ -89,7 +102,7 @@ export class Mesa3D {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setClearColor(COR_FUNDO);
     recipiente.appendChild(this.renderer.domElement);
-    this.cena.add(this.guias, this.paredes.grupo);
+    this.cena.add(this.guias, this.paredes.grupo, this.miniaturas.grupo);
     // Luz para as paredes e portas (o piso é a própria imagem, sem sombreamento).
     this.cena.add(new THREE.HemisphereLight(0xdfe6ff, 0x3a3328, 1.6));
     const sol = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -141,7 +154,8 @@ export class Mesa3D {
   /** Remonta piso e grid depois de uma mudança no mapa (por exemplo, o alinhamento). */
   atualizarMapa(mapa: Mapa): void {
     this.mapa = mapa;
-    this.paredes.montar(mapa, this.selecao, this.sobre);
+    this.paredes.montar(mapa, this.selecao, this.sobre, this._comoJogadores);
+    this.miniaturas.montar(mapa, this.opMiniaturas);
     this.limites = mapa.piso
       ? limitesDaImagem(mapa.piso)
       : { x0: 0, y0: 0, x1: mapa.largura, y1: mapa.altura };
@@ -163,6 +177,7 @@ export class Mesa3D {
     const mat = this.textura
       ? new THREE.MeshBasicMaterial({ map: this.textura })
       : new THREE.MeshBasicMaterial({ color: 0x3a3740 });
+    if (this.uniformsNevoa) aplicarNevoa(mat, this.uniformsNevoa);
     this.piso = new THREE.Mesh(geo, mat);
     this.piso.position.set((x0 + x1) / 2, 0, (y0 + y1) / 2);
     this.cena.add(this.piso);
@@ -262,7 +277,41 @@ export class Mesa3D {
     if (igual(selecao, this.selecao) && igual(sobre, this.sobre)) return;
     this.selecao = selecao;
     this.sobre = sobre;
-    if (this.mapa) this.paredes.montar(this.mapa, selecao, sobre);
+    if (this.mapa) this.paredes.montar(this.mapa, selecao, sobre, this._comoJogadores);
+    this.pedirDesenho();
+  }
+
+  /** Liga a máscara de névoa no piso, nas paredes e nas portas. */
+  usarNevoa(u: UniformsNevoa): void {
+    this.uniformsNevoa = u;
+    this.paredes.aplicarNevoa(u);
+    if (this.piso) aplicarNevoa(this.piso.material as THREE.Material, u);
+    this.pedirDesenho();
+  }
+
+  get comoJogadores(): boolean {
+    return this._comoJogadores;
+  }
+
+  /** Mostra a cena como os jogadores a veriam: portas secretas viram parede e o que está escondido some. */
+  definirComoJogadores(v: boolean): void {
+    this._comoJogadores = v;
+    this.opMiniaturas = { ...this.opMiniaturas, comoJogadores: v };
+    if (this.uniformsNevoa) this.uniformsNevoa.uModo.value = v ? 1 : 0;
+    if (this.mapa) this.atualizarMapa(this.mapa);
+    this.pedirDesenho();
+  }
+
+  /** Seleção, destaque e criaturas escondidas das miniaturas. */
+  definirMiniaturas(op: Omit<OpcoesMiniaturas, 'comoJogadores'>): void {
+    const igual =
+      op.selecionada === this.opMiniaturas.selecionada &&
+      op.sobre === this.opMiniaturas.sobre &&
+      op.escondidas.size === this.opMiniaturas.escondidas.size &&
+      [...op.escondidas].every((id) => this.opMiniaturas.escondidas.has(id));
+    if (igual) return;
+    this.opMiniaturas = { ...op, comoJogadores: this._comoJogadores };
+    if (this.mapa) this.miniaturas.montar(this.mapa, this.opMiniaturas);
     this.pedirDesenho();
   }
 
@@ -275,11 +324,12 @@ export class Mesa3D {
   objetoSob(
     clienteX: number,
     clienteY: number,
-  ): { tipo: 'parede' | 'porta'; id: string; ponto: XY } | null {
+  ): { tipo: TipoObjeto; id: string; ponto: XY } | null {
     this.raioDoCursor(clienteX, clienteY);
-    for (const hit of this.raycaster.intersectObjects(this.paredes.grupo.children, true)) {
+    const alvos = [...this.miniaturas.grupo.children, ...this.paredes.grupo.children];
+    for (const hit of this.raycaster.intersectObjects(alvos, true)) {
       if (!hit.object.visible) continue;
-      const d = hit.object.userData as { tipo?: 'parede' | 'porta'; id?: string };
+      const d = hit.object.userData as { tipo?: TipoObjeto; id?: string };
       if (d.tipo && d.id)
         return { tipo: d.tipo, id: d.id, ponto: { x: hit.point.x, y: hit.point.z } };
     }

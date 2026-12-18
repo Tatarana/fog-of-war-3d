@@ -38,6 +38,12 @@
         <button type="button" class="segmento" data-ferramenta="porta" title="Porta ou janela (D)">
           Porta
         </button>
+        <button type="button" class="segmento" data-ferramenta="miniatura" title="Miniaturas (M)">
+          Miniatura
+        </button>
+        <button type="button" class="segmento" data-ferramenta="nevoa" title="Pincel de névoa (N)">
+          Névoa
+        </button>
       </div>
 
       <div class="grupo" data-precisa-mapa>
@@ -149,7 +155,29 @@
 
       <aside id="painel" class="painel" hidden>
         <section id="painel-edicao" aria-live="polite"></section>
-        <details id="painel-grid" open>
+        <details id="painel-nevoa" open>
+          <summary>Névoa e visão</summary>
+          <label
+            class="alternar linha-marcar"
+            title="Escurecer, na sua tela, o que os jogadores não veem"
+          >
+            <input id="mostrar-nevoa" type="checkbox" checked /> Mostrar a névoa
+          </label>
+          <label class="alternar linha-marcar" title="Prévia do que a TV vai mostrar">
+            <input id="como-jogadores" type="checkbox" /> Ver como os jogadores
+          </label>
+          <label class="alternar linha-marcar">
+            <input id="revelar-ao-mover" type="checkbox" checked /> Jogadores revelam o que veem
+          </label>
+          <label class="alternar linha-marcar">
+            <input id="lembrar-visto" type="checkbox" checked /> Lembrar o que já foi visto
+          </label>
+          <label class="linha">
+            <span>Visão sem luz (quadrados)</span>
+            <input id="alcance-sem-luz" type="number" min="1" max="60" step="1" />
+          </label>
+        </details>
+        <details id="painel-grid">
           <summary>Grid</summary>
           <p class="dica">
             Clique em <b>Alinhar grid</b> e marque dois cantos opostos de um quadrado da imagem.
