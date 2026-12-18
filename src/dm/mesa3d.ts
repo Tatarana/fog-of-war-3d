@@ -4,6 +4,8 @@
  */
 import * as THREE from 'three';
 import { limitesDaImagem, type Mapa, type XY } from '../motor';
+import type { ModoCorte } from './corte';
+import { CamadaDeParedes, type Destaque } from './paredes3d';
 import {
   AZIMUTE_INICIAL,
   PASSO_DE_GIRO,
@@ -25,6 +27,12 @@ const ALTURA_DA_VISTA = 24;
 const DISTANCIA_DA_CAMERA = 400;
 const DURACAO_ANIMACAO_MS = 350;
 const COR_FUNDO = 0x0e0d12;
+const COR_GUIA = 0xffd34d;
+
+export interface Guias {
+  linhas: { pontos: XY[]; fechar?: boolean; cor?: number }[];
+  marcas: { p: XY; cor?: number; raio?: number }[];
+}
 
 interface Animacao {
   de: EstadoCamera;
@@ -60,8 +68,11 @@ export class Mesa3D {
   private piso: THREE.Mesh | null = null;
   private textura: THREE.Texture | null = null;
   private grid: THREE.LineSegments | null = null;
-  private previa: THREE.LineLoop | null = null;
-  private marcadores = new THREE.Group();
+  private readonly guias = new THREE.Group();
+  readonly paredes = new CamadaDeParedes();
+  private mapa: Mapa | null = null;
+  private selecao: Destaque = null;
+  private sobre: Destaque = null;
   private limites: Retangulo = { x0: 0, y0: 0, x1: 20, y1: 20 };
   private _gridVisivel = true;
 
@@ -78,7 +89,12 @@ export class Mesa3D {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setClearColor(COR_FUNDO);
     recipiente.appendChild(this.renderer.domElement);
-    this.cena.add(this.marcadores);
+    this.cena.add(this.guias, this.paredes.grupo);
+    // Luz para as paredes e portas (o piso é a própria imagem, sem sombreamento).
+    this.cena.add(new THREE.HemisphereLight(0xdfe6ff, 0x3a3328, 1.6));
+    const sol = new THREE.DirectionalLight(0xffffff, 1.4);
+    sol.position.set(-6, 12, -3);
+    this.cena.add(sol);
     new ResizeObserver(() => this.ajustarTamanho()).observe(recipiente);
     this.ajustarTamanho();
   }
@@ -124,6 +140,8 @@ export class Mesa3D {
 
   /** Remonta piso e grid depois de uma mudança no mapa (por exemplo, o alinhamento). */
   atualizarMapa(mapa: Mapa): void {
+    this.mapa = mapa;
+    this.paredes.montar(mapa, this.selecao, this.sobre);
     this.limites = mapa.piso
       ? limitesDaImagem(mapa.piso)
       : { x0: 0, y0: 0, x1: mapa.largura, y1: mapa.altura };
@@ -186,40 +204,102 @@ export class Mesa3D {
   }
 
   /** Retângulo de prévia do alinhamento (do primeiro clique até o cursor) e marcas dos cliques. */
+  /** Retângulo de prévia do alinhamento (do primeiro clique até o cursor) e marcas dos cliques. */
   mostrarPrevia(a: XY | null, b: XY | null): void {
-    if (this.previa) {
-      this.cena.remove(this.previa);
-      this.previa.geometry.dispose();
-      (this.previa.material as THREE.Material).dispose();
-      this.previa = null;
+    const marcas = [a, b].filter((p): p is XY => !!p).map((p) => ({ p }));
+    const linhas =
+      a && b
+        ? [
+            {
+              pontos: [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }],
+              fechar: true,
+            },
+          ]
+        : [];
+    this.mostrarGuias({ linhas, marcas });
+  }
+
+  /** Desenha guias por cima de tudo: linhas do traçado em andamento e marcas de pontos. */
+  mostrarGuias(g: Guias): void {
+    for (const filho of this.guias.children) {
+      const obj = filho as THREE.Mesh | THREE.Line;
+      obj.geometry.dispose();
+      (obj.material as THREE.Material).dispose();
     }
-    this.marcadores.clear();
-    const marca = (p: XY): void => {
-      const m = new THREE.Mesh(
-        new THREE.RingGeometry(0.08, 0.16, 24).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ color: 0xffd34d, depthTest: false }),
-      );
-      m.position.set(p.x, 0.02, p.y);
-      m.renderOrder = 3;
-      this.marcadores.add(m);
-    };
-    if (a) marca(a);
-    if (a && b) {
-      marca(b);
-      const h = 0.02;
+    this.guias.clear();
+    const h = 0.03;
+    for (const l of g.linhas) {
+      if (l.pontos.length < 2) continue;
       const geo = new THREE.BufferGeometry();
       geo.setAttribute(
         'position',
-        new THREE.Float32BufferAttribute([a.x, h, a.y, b.x, h, a.y, b.x, h, b.y, a.x, h, b.y], 3),
+        new THREE.Float32BufferAttribute(
+          l.pontos.flatMap((p) => [p.x, h, p.y]),
+          3,
+        ),
       );
-      this.previa = new THREE.LineLoop(
-        geo,
-        new THREE.LineBasicMaterial({ color: 0xffd34d, depthTest: false }),
+      const mat = new THREE.LineBasicMaterial({ color: l.cor ?? COR_GUIA, depthTest: false });
+      const linha = l.fechar ? new THREE.LineLoop(geo, mat) : new THREE.Line(geo, mat);
+      linha.renderOrder = 10;
+      this.guias.add(linha);
+    }
+    for (const m of g.marcas) {
+      const r = m.raio ?? 0.16;
+      const anel = new THREE.Mesh(
+        new THREE.RingGeometry(r * 0.5, r, 24).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: m.cor ?? COR_GUIA, depthTest: false }),
       );
-      this.previa.renderOrder = 2;
-      this.cena.add(this.previa);
+      anel.position.set(m.p.x, h, m.p.y);
+      anel.renderOrder = 11;
+      this.guias.add(anel);
     }
     this.pedirDesenho();
+  }
+
+  /** Destaca a parede ou porta selecionada e a que está sob o cursor. */
+  destacar(selecao: Destaque, sobre: Destaque): void {
+    const igual = (x: Destaque, y: Destaque): boolean => x?.tipo === y?.tipo && x?.id === y?.id;
+    if (igual(selecao, this.selecao) && igual(sobre, this.sobre)) return;
+    this.selecao = selecao;
+    this.sobre = sobre;
+    if (this.mapa) this.paredes.montar(this.mapa, selecao, sobre);
+    this.pedirDesenho();
+  }
+
+  definirModoCorte(m: ModoCorte): void {
+    this.paredes.definirModo(m);
+    this.pedirDesenho();
+  }
+
+  /** Parede ou porta sob o cursor, com o ponto atingido projetado no chão (em quadrados). */
+  objetoSob(
+    clienteX: number,
+    clienteY: number,
+  ): { tipo: 'parede' | 'porta'; id: string; ponto: XY } | null {
+    this.raioDoCursor(clienteX, clienteY);
+    for (const hit of this.raycaster.intersectObjects(this.paredes.grupo.children, true)) {
+      if (!hit.object.visible) continue;
+      const d = hit.object.userData as { tipo?: 'parede' | 'porta'; id?: string };
+      if (d.tipo && d.id)
+        return { tipo: d.tipo, id: d.id, ponto: { x: hit.point.x, y: hit.point.z } };
+    }
+    return null;
+  }
+
+  /** Quantos quadrados cabem num pixel da tela, no zoom atual (medido na horizontal). */
+  quadradosPorPixel(): number {
+    const largura = Math.max(1, this.recipiente.clientWidth);
+    return (this.camera.right - this.camera.left) / this.estado.zoom / largura;
+  }
+
+  private raioDoCursor(clienteX: number, clienteY: number): void {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clienteX - r.left) / r.width) * 2 - 1,
+      -((clienteY - r.top) / r.height) * 2 + 1,
+    );
+    this.aplicarCamera(this.estado);
+    this.raycaster.setFromCamera(ndc, this.camera);
   }
 
   // ---------- Câmera ----------
@@ -394,6 +474,11 @@ export class Mesa3D {
       this.aoMudarCamera?.();
     }
     this.aplicarCamera(this.estado);
+    this.paredes.aplicarCorte(
+      { x: this.estado.alvoX, y: this.estado.alvoZ },
+      this.estado.azimute,
+      this.estado.elevacao,
+    );
     this.renderer.render(this.cena, this.camera);
     if (this.animacao) this.pedirDesenho();
   }

@@ -60,9 +60,10 @@ export interface Parede {
   andar: number;
 }
 
-export type TipoPorta = 'madeira' | 'ferro' | 'grade';
+/** Grade e janela fecham a passagem, mas deixam ver através. */
+export type TipoPorta = 'madeira' | 'ferro' | 'grade' | 'janela';
 
-/** Porta sobre uma parede, de A a B. Porta aberta não bloqueia visão nem luz. */
+/** Porta ou janela sobre uma parede, de A a B. Porta aberta não bloqueia visão nem luz. */
 export interface Porta {
   id: string;
   a: Ponto;

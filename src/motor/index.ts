@@ -3,4 +3,5 @@ export * from './tipos';
 export * from './mapa';
 export * from './geometria';
 export * from './visao';
+export * from './edicao';
 export * from './desfazer';

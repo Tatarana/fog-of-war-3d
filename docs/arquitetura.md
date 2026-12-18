@@ -35,7 +35,7 @@ A janela da TV recebe só o pacote filtrado, mesmo estando no PC do mestre. Assi
 
 - **Isométrica, estilo Diablo:** projeção ortográfica, inclinação fixa, zoom e arraste. O giro é em passos de 90°.
 - **O mestre controla a câmera da TV.** Ele tem a própria câmera e três opções para a TV: enviar o enquadramento atual, espelhar a dele ou seguir o grupo.
-- **Paredes da frente:** numa vista isométrica, elas tapam o interior da sala. O mestre escolhe entre **rebaixadas** (padrão) e **transparentes**, e pode trocar durante a sessão. A escolha vale também para a visão player.
+- **Paredes da frente:** numa vista isométrica, elas tapam o interior da sala. O mestre escolhe entre **rebaixadas** (padrão) e **transparentes**, e pode trocar durante a sessão. A escolha vale também para a visão player. São cortadas as paredes que ficam entre a câmera e o centro da tela.
 - **Área não descoberta:** vazio escuro, sem contorno. Área lembrada: peças esmaecidas, sem criaturas.
 - **Editar paredes:** o mestre alterna para uma vista de cima, mais precisa para traçar sobre a imagem.
 
@@ -43,16 +43,16 @@ A janela da TV recebe só o pacote filtrado, mesmo estando no PC do mestre. Assi
 
 Coordenadas em **quadrados do grid** (1 = 5 pés), não em pixels. Trocar a imagem por outra de maior resolução não desloca nada.
 
-| Elemento        | Campos principais                                                               |
-| --------------- | ------------------------------------------------------------------------------- |
-| Mapa            | versão do formato, nome, tamanho, tema, imagem do piso e alinhamento com o grid |
-| Parede          | ponto A, ponto B (diagonais valem), altura, material                            |
-| Porta           | parede, tipo, aberta, trancada, **secreta**                                     |
-| Peça            | modelo, posição, giro, escala, se bloqueia visão                                |
-| Luz             | posição, altura, alcance, cor, acesa                                            |
-| Miniatura       | nome, tamanho, posição, tocha, infravisão, **aparência**                        |
-| Nota            | tipo, posição, texto, revelada                                                  |
-| Névoa e memória | máscaras em imagem, como no `fog-of-war-cloud`                                  |
+| Elemento        | Campos principais                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------------------- |
+| Mapa            | versão do formato, nome, tamanho, tema, imagem do piso e alinhamento com o grid                             |
+| Parede          | ponto A, ponto B (diagonais valem), altura, material                                                        |
+| Porta           | ponto A, ponto B (num vão da parede), tipo (madeira, ferro, grade ou janela), aberta, trancada, **secreta** |
+| Peça            | modelo, posição, giro, escala, se bloqueia visão                                                            |
+| Luz             | posição, altura, alcance, cor, acesa                                                                        |
+| Miniatura       | nome, tamanho, posição, tocha, infravisão, **aparência**                                                    |
+| Nota            | tipo, posição, texto, revelada                                                                              |
+| Névoa e memória | máscaras em imagem, como no `fog-of-war-cloud`                                                              |
 
 - Altura, material e aparência têm padrão. Um mapa recém-importado já abre em 3D.
 - Todo elemento tem um campo de **andar**, sempre 0 por enquanto, para não quebrar o formato no futuro.
@@ -165,8 +165,8 @@ A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é e
 
 | Parte | O que dá para testar                                                                                                                   |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1a    | Abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e giro                                            |
-| 1b    | Traçar paredes e portas e vê-las subir em 3D na hora                                                                                   |
+| 1a    | Abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e giro. **Feita**                                 |
+| 1b    | Traçar paredes e portas e vê-las subir em 3D na hora. **Feita**                                                                        |
 | 1c    | Colocar e mover miniaturas e ver a névoa se abrir conforme a visão delas. Aqui entram as regras de cena e as camadas de névoa do cloud |
 | 1d    | Abrir a janela da TV, que só mostra o que foi descoberto                                                                               |
 | 1e    | Login e mapas salvos na nuvem, já no endereço de produção                                                                              |

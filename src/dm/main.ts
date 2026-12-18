@@ -1,6 +1,7 @@
 /**
- * Modo DM, parte 1a: abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste
- * e giro (docs/arquitetura.md §7). O mapa ainda fica só na memória; salvar na nuvem é a parte 1e.
+ * Modo DM. Parte 1a: abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e
+ * giro. Parte 1b: traçar paredes e portas (docs/arquitetura.md §7). O mapa ainda fica só na memória;
+ * salvar na nuvem é a parte 1e.
  */
 import {
   Historico,
@@ -15,6 +16,8 @@ import {
   type Mapa,
   type XY,
 } from '../motor';
+import type { ModoCorte } from './corte';
+import { Editor, type Ferramenta } from './editor';
 import { desenharMapaDeExemplo } from './exemplo';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { Mesa3D } from './mesa3d';
@@ -34,6 +37,26 @@ function atualizarMargem(): void {
 }
 new ResizeObserver(atualizarMargem).observe(painel);
 const historico = new Historico<Mapa>();
+
+const editor = new Editor(
+  {
+    mesa,
+    obterMapa: () => mapa,
+    alterar(novo, mensagem, antes) {
+      historico.registrar(antes ?? mapa ?? novo);
+      mapa = novo;
+      mesa.atualizarMapa(mapa);
+      atualizarInterface();
+      status(mensagem);
+    },
+    previsualizar(provisorio) {
+      mesa.atualizarMapa(provisorio);
+    },
+    status,
+    aoMudarFerramenta: () => atualizarInterface(),
+  },
+  $('painel-edicao'),
+);
 
 let mapa: Mapa | null = null;
 let imagem: HTMLCanvasElement | null = null;
@@ -65,6 +88,8 @@ function abrirMapa(
   imagem = canvas;
   historico.limpar();
   cancelarAlinhamento();
+  editor.cancelar();
+  editor.limparSelecao();
   document.body.classList.add('com-mapa');
   painel.hidden = false;
   atualizarMargem();
@@ -148,6 +173,7 @@ function aplicarAlinhamento(al: Alinhamento): void {
 
 function iniciarAlinhamento(): void {
   if (!mapa) return;
+  editor.cancelar();
   cantos = [];
   document.body.classList.add('alinhando');
   mesa.definirVista('cima');
@@ -227,9 +253,11 @@ for (const id of ['lado', 'origem-x', 'origem-y']) $(id).addEventListener('chang
 
 function desfazer(): void {
   if (!mapa) return;
+  editor.cancelar();
   const anterior = historico.desfazer(mapa);
   if (!anterior) return;
   mapa = anterior;
+  editor.limparSelecao();
   mesa.atualizarMapa(mapa);
   atualizarInterface();
   status('Desfeito.');
@@ -237,9 +265,11 @@ function desfazer(): void {
 
 function refazer(): void {
   if (!mapa) return;
+  editor.cancelar();
   const proximo = historico.refazer(mapa);
   if (!proximo) return;
   mapa = proximo;
+  editor.limparSelecao();
   mesa.atualizarMapa(mapa);
   atualizarInterface();
   status('Refeito.');
@@ -247,6 +277,22 @@ function refazer(): void {
 
 $('desfazer').addEventListener('click', desfazer);
 $('refazer').addEventListener('click', refazer);
+
+// ---------- Ferramentas ----------
+
+const botoesFerramenta = [...document.querySelectorAll<HTMLButtonElement>('[data-ferramenta]')];
+for (const b of botoesFerramenta)
+  b.addEventListener('click', () => {
+    if (cantos) cancelarAlinhamento();
+    editor.escolher(b.dataset.ferramenta as Ferramenta);
+  });
+const ima = $<HTMLInputElement>('ima');
+ima.addEventListener('change', () => {
+  editor.imaNoGrid = ima.checked;
+  editor.atualizar();
+});
+const corte = $<HTMLSelectElement>('corte');
+corte.addEventListener('change', () => mesa.definirModoCorte(corte.value as ModoCorte));
 
 // ---------- Câmera ----------
 
@@ -280,13 +326,18 @@ const tela = mesa.renderer.domElement;
 const ponteiros = new Map<number, { x: number; y: number }>();
 let inicioDoGesto: { x: number; y: number; moveu: boolean } | null = null;
 let distanciaDaPinca = 0;
+/** O editor ficou com o arrasto (movendo um canto): o mapa não se mexe. */
+let arrastoDoEditor = false;
 const LIMIAR_DE_CLIQUE = 5;
 
 tela.addEventListener('pointerdown', (e) => {
   if (!mapa) return;
   tela.setPointerCapture(e.pointerId);
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ponteiros.size === 1) inicioDoGesto = { x: e.clientX, y: e.clientY, moveu: false };
+  if (ponteiros.size === 1) {
+    inicioDoGesto = { x: e.clientX, y: e.clientY, moveu: false };
+    arrastoDoEditor = !cantos && e.button === 0 && editor.pressionar(e.clientX, e.clientY);
+  }
   if (ponteiros.size === 2) {
     const [p, q] = [...ponteiros.values()];
     if (p && q) distanciaDaPinca = Math.hypot(p.x - q.x, p.y - q.y);
@@ -300,8 +351,15 @@ tela.addEventListener('pointermove', (e) => {
     const p = mesa.pontoNoChao(e.clientX, e.clientY);
     if (p) mesa.mostrarPrevia(cantos[0], p);
   }
-  if (!anterior) return;
+  if (!anterior) {
+    if (!cantos) editor.pairar(e.clientX, e.clientY);
+    return;
+  }
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (arrastoDoEditor) {
+    editor.pairar(e.clientX, e.clientY);
+    return;
+  }
   if (ponteiros.size === 2) {
     const [p, q] = [...ponteiros.values()];
     if (!p || !q) return;
@@ -325,19 +383,30 @@ tela.addEventListener('pointermove', (e) => {
 function soltarPonteiro(e: PointerEvent): void {
   if (!ponteiros.delete(e.pointerId)) return;
   if (ponteiros.size === 0) {
-    const clique = inicioDoGesto && !inicioDoGesto.moveu && e.button === 0;
+    const parado = !!inicioDoGesto && !inicioDoGesto.moveu && e.type === 'pointerup';
     inicioDoGesto = null;
     document.body.classList.remove('arrastando');
-    if (clique && cantos && e.type === 'pointerup') {
-      const p = mesa.pontoNoChao(e.clientX, e.clientY);
-      if (p) marcarCanto(p);
-    }
+    if (arrastoDoEditor) {
+      arrastoDoEditor = false;
+      editor.soltar();
+      // Um clique num canto, sem arrastar, só o seleciona.
+      if (parado) editor.clicar(e.clientX, e.clientY);
+    } else if (parado && e.button === 0) {
+      if (cantos) {
+        const p = mesa.pontoNoChao(e.clientX, e.clientY);
+        if (p) marcarCanto(p);
+      } else editor.clicar(e.clientX, e.clientY);
+    } else if (parado && e.button === 2 && !cantos) editor.cliqueDireito();
   }
   if (ponteiros.size < 2) distanciaDaPinca = 0;
 }
 tela.addEventListener('pointerup', soltarPonteiro);
 tela.addEventListener('pointercancel', soltarPonteiro);
 tela.addEventListener('contextmenu', (e) => e.preventDefault());
+tela.addEventListener('dblclick', (e) => {
+  if (mapa && !cantos) editor.duploClique(e.clientX, e.clientY);
+});
+tela.addEventListener('pointerleave', () => editor.sair());
 tela.addEventListener(
   'wheel',
   (e) => {
@@ -353,9 +422,29 @@ tela.addEventListener(
 // ---------- Teclado ----------
 
 window.addEventListener('keydown', (e) => {
-  if (!mapa || e.target instanceof HTMLInputElement) return;
+  if (e.key === 'Alt') {
+    // Alt solta o ímã enquanto estiver apertado (e não abre o menu do navegador).
+    e.preventDefault();
+    if (!editor.semIma) {
+      editor.semIma = true;
+      editor.atualizar();
+    }
+    return;
+  }
+  if (
+    !mapa ||
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLSelectElement ||
+    e.target instanceof HTMLTextAreaElement
+  )
+    return;
   const ctrl = e.ctrlKey || e.metaKey;
   const tecla = e.key.toLowerCase();
+  if (!ctrl && !e.altKey && !cantos && editor.tecla(e)) {
+    e.preventDefault();
+    atualizarInterface();
+    return;
+  }
   if (ctrl && tecla === 'z' && !e.shiftKey) desfazer();
   else if (ctrl && (tecla === 'y' || (tecla === 'z' && e.shiftKey))) refazer();
   else if (ctrl || e.altKey) return;
@@ -379,6 +468,16 @@ window.addEventListener('keydown', (e) => {
   atualizarInterface();
 });
 
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'Alt' && editor.semIma) {
+    editor.semIma = false;
+    editor.atualizar();
+  }
+});
+window.addEventListener('blur', () => {
+  editor.semIma = false;
+});
+
 // ---------- Interface ----------
 
 function atualizarInterface(): void {
@@ -386,6 +485,10 @@ function atualizarInterface(): void {
   vistaCima.setAttribute('aria-pressed', String(mesa.vista === 'cima'));
   $('alinhar').setAttribute('aria-pressed', String(!!cantos));
   mostrarGrid.checked = mesa.gridVisivel;
+  document.body.dataset.ferramenta = cantos ? 'alinhar' : editor.ferramenta;
+  for (const b of botoesFerramenta)
+    b.setAttribute('aria-pressed', String(!cantos && b.dataset.ferramenta === editor.ferramenta));
+  ima.checked = editor.imaNoGrid;
   $<HTMLButtonElement>('desfazer').disabled = !historico.podeDesfazer;
   $<HTMLButtonElement>('refazer').disabled = !historico.podeRefazer;
   const piso = mapa?.piso;
@@ -399,6 +502,10 @@ function atualizarInterface(): void {
     $('dado-tamanho').textContent = `${mapa.largura} × ${mapa.altura} quadrados`;
   }
   mesa.aoMudarCamera?.();
+  editor.atualizar();
 }
 
 atualizarInterface();
+
+// Só no ambiente local: acesso para inspecionar a cena pelo console do navegador.
+if (import.meta.env.DEV) Object.assign(window, { __fog: { mesa, editor, mapa: () => mapa } });

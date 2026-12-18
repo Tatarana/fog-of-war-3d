@@ -95,6 +95,27 @@ export function criarMapa(nome: string, piso: ImagemPiso | null = null): Mapa {
 /** Troca o alinhamento da imagem e recalcula o tamanho do mapa. Devolve um mapa novo. */
 export function realinhar(mapa: Mapa, al: Alinhamento): Mapa {
   if (!mapa.piso) return mapa;
+  const antigo = mapa.piso.alinhamento;
   const piso = { ...mapa.piso, alinhamento: al };
-  return { ...mapa, piso, ...tamanhoPelaImagem(piso) };
+  // O que já foi traçado acompanha a imagem: o mesmo pixel continua sob cada ponta de parede.
+  const converter = (x: number, y: number): Ponto => {
+    const [px, py] = quadradoParaPx(antigo, x, y);
+    return pxParaQuadrado(al, px, py);
+  };
+  const ponto = (p: Ponto): Ponto => converter(p[0], p[1]);
+  const xy = <T extends { x: number; y: number }>(o: T): T => {
+    const [x, y] = converter(o.x, o.y);
+    return { ...o, x, y };
+  };
+  return {
+    ...mapa,
+    piso,
+    ...tamanhoPelaImagem(piso),
+    paredes: mapa.paredes.map((p) => ({ ...p, a: ponto(p.a), b: ponto(p.b) })),
+    portas: mapa.portas.map((p) => ({ ...p, a: ponto(p.a), b: ponto(p.b) })),
+    pecas: mapa.pecas.map(xy),
+    luzes: mapa.luzes.map(xy),
+    miniaturas: mapa.miniaturas.map(xy),
+    notas: mapa.notas.map(xy),
+  };
 }

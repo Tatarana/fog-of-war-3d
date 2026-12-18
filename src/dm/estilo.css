@@ -37,9 +37,17 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
+}
+
+select {
+  background: var(--fundo);
+  border: 1px solid var(--borda);
+  border-radius: 5px;
+  padding: 4px 6px;
 }
 
 button {
@@ -93,6 +101,9 @@ button.segmento:first-child {
 
 button.segmento:last-child {
   border-radius: 0 6px 6px 0;
+}
+
+button.segmento + button.segmento {
   margin-left: -1px;
 }
 
@@ -153,7 +164,10 @@ body:not(.com-mapa) [data-precisa-mapa] {
   height: 100%;
 }
 
-body.alinhando .mesa {
+body.alinhando .mesa,
+body[data-ferramenta='parede'] .mesa,
+body[data-ferramenta='sala'] .mesa,
+body[data-ferramenta='porta'] .mesa {
   cursor: crosshair;
 }
 
@@ -284,6 +298,35 @@ body.com-mapa .vazio {
   color: var(--texto-suave);
   pointer-events: none;
   font-variant-numeric: tabular-nums;
+}
+
+#painel-edicao {
+  padding-bottom: 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--borda);
+}
+
+#painel-grid summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.contagem {
+  margin: 0 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.linha-marcar {
+  margin: 4px 0;
+}
+
+.acoes-painel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
 }
 
 body.alinhando #status {
