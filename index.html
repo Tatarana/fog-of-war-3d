@@ -10,15 +10,7 @@
     <header class="barra">
       <strong class="marca">Fog of War 3D <span>Mestre</span></strong>
 
-      <div class="grupo" data-precisa-mapa>
-        <button id="abrir" type="button" title="Abrir uma imagem de mapa (PNG, JPG ou WebP)">
-          Abrir imagem
-        </button>
-        <button id="exemplo" type="button" title="Carregar um mapa fictício para testar">
-          Mapa de exemplo
-        </button>
-        <input id="arquivo" type="file" accept="image/*" hidden />
-      </div>
+      <input id="arquivo" type="file" accept="image/*" hidden />
 
       <div class="grupo" data-precisa-mapa>
         <button id="voltar-inicio" type="button" title="Salvar e voltar à lista de mapas">
@@ -159,6 +151,10 @@
       </section>
 
       <aside id="painel" class="painel" hidden>
+        <label class="linha campo-nome">
+          <span>Nome do mapa</span>
+          <input id="nome-mapa" class="texto" type="text" maxlength="80" />
+        </label>
         <section id="painel-edicao" aria-live="polite"></section>
         <details id="painel-tv" open>
           <summary>Tela dos jogadores</summary>

@@ -30,11 +30,12 @@ async function resumo(b: Blob): Promise<string> {
 
 export class Salvamento {
   private campanhaId: string | null = null;
+  /** Mapa que está sendo salvo: uma fotografia de outro mapa nunca é gravada no lugar dele. */
+  private mapaId: string | null = null;
   private versao = 0;
   private agendado: number | null = null;
   private tentativa: number | null = null;
   private emAndamento: Promise<void> | null = null;
-  private deNovo = false;
   /** Último conteúdo enviado de cada arquivo (resumo → chave no R2), para não reenviar o mesmo. */
   private enviados: Partial<Record<ArquivoDoMapa, { resumo: string; chave: string }>> = {};
   private _estado: EstadoSalvamento = 'salvo';
@@ -59,9 +60,10 @@ export class Salvamento {
   }
 
   /** Passa a salvar este mapa, a partir da versão da nuvem indicada (0 = mapa novo). */
-  iniciar(campanhaId: string, versao: number, pendente: boolean): void {
+  iniciar(campanhaId: string, mapaId: string, versao: number, pendente: boolean): void {
     this.parar();
     this.campanhaId = campanhaId;
+    this.mapaId = mapaId;
     this.versao = versao;
     this.enviados = {};
     if (pendente) {
@@ -76,6 +78,7 @@ export class Salvamento {
     this.agendado = null;
     this.tentativa = null;
     this.campanhaId = null;
+    this.mapaId = null;
   }
 
   /** Avisa que algo mudou. */
@@ -88,20 +91,24 @@ export class Salvamento {
     }, espera);
   }
 
-  /** Salva agora (por exemplo, antes de trocar de mapa). */
+  /**
+   * Salva agora (por exemplo, antes de trocar de mapa). Se já houver um envio em andamento, espera ele
+   * terminar e salva de novo o estado atual: o que mudou durante aquele envio também vai. Só volta quando
+   * tudo o que foi feito até a chamada estiver salvo (ou guardado neste aparelho, sem conexão).
+   */
   async salvar(): Promise<void> {
-    if (this.emAndamento) {
-      this.deNovo = true;
-      return this.emAndamento;
+    if (this.agendado !== null) {
+      clearTimeout(this.agendado);
+      this.agendado = null;
     }
-    this.emAndamento = this.executar().finally(() => {
-      this.emAndamento = null;
-      if (this.deNovo) {
-        this.deNovo = false;
-        void this.salvar();
-      }
-    });
-    return this.emAndamento;
+    while (this.emAndamento) await this.emAndamento.catch(() => undefined);
+    const envio = this.executar();
+    this.emAndamento = envio;
+    try {
+      await envio;
+    } finally {
+      if (this.emAndamento === envio) this.emAndamento = null;
+    }
   }
 
   /** Conflito: grava a versão deste aparelho por cima da que está na nuvem. */
@@ -115,7 +122,7 @@ export class Salvamento {
     const c = this.campanhaId;
     if (!c) return;
     const f = await this.fotografar();
-    if (!f) return;
+    if (!f || f.mapa.id !== this.mapaId || this.campanhaId !== c) return;
     const registro: RegistroLocal = {
       chave: chaveDoRegistro(c, f.mapa.id),
       campanhaId: c,

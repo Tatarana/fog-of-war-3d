@@ -156,18 +156,21 @@ function espelharCamera(): void {
   });
 }
 
+/** Toda alteração do mapa passa por aqui: histórico, cena, TV e salvamento. */
+function alterarMapa(novo: Mapa, mensagem: string, antes?: Mapa): void {
+  historico.registrar(antes ?? mapa ?? novo);
+  mapa = novo;
+  mostrarMapa(mapa);
+  salvamento.agendar();
+  atualizarInterface();
+  status(mensagem);
+}
+
 const editor = new Editor(
   {
     mesa,
     obterMapa: () => mapa,
-    alterar(novo, mensagem, antes) {
-      historico.registrar(antes ?? mapa ?? novo);
-      mapa = novo;
-      mostrarMapa(mapa);
-      salvamento.agendar();
-      atualizarInterface();
-      status(mensagem);
-    },
+    alterar: alterarMapa,
     previsualizar(provisorio) {
       mostrarMapa(provisorio);
     },
@@ -222,6 +225,14 @@ async function exibirMapa(
   original: Blob | null,
   camadas: { nevoa: Blob | null; memoria: Blob | null } | null,
 ): Promise<void> {
+  // Antes de trocar de mapa, o atual termina de salvar: nada do que foi feito nele pode se perder.
+  if (mapa) await salvamento.salvar().catch(() => undefined);
+  salvamento.parar();
+  // Cada mapa abre na visão do mestre.
+  if (comoJogadores.checked) {
+    comoJogadores.checked = false;
+    comoJogadores.dispatchEvent(new Event('change'));
+  }
   mapa = m;
   imagem = canvas;
   imagemOriginal = original;
@@ -270,7 +281,7 @@ async function abrirMapa(
   await exibirMapa(m, canvas, original, null);
   // Mapa novo: o primeiro passo é alinhar o grid.
   $<HTMLDetailsElement>('painel-grid').open = true;
-  salvamento.iniciar(c, 0, true);
+  salvamento.iniciar(c, m.id, 0, true);
   status(`“${nome}” aberto. Agora alinhe o grid com o da imagem.`);
 }
 
@@ -310,7 +321,9 @@ async function abrirExemplo(): Promise<void> {
     canvas.height = t.altura;
     canvas.getContext('2d')?.drawImage(original, 0, 0, t.largura, t.altura);
   }
-  await abrirMapa('Mapa de exemplo', canvas, original.width, original.height, blob);
+  // Nome com data e hora, para vários exemplos não ficarem iguais na lista.
+  const quando = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  await abrirMapa(`Mapa de exemplo ${quando}`, canvas, original.width, original.height, blob);
 }
 
 /**
@@ -330,7 +343,18 @@ async function abrirSalvo(c: string, id: string): Promise<void> {
   };
   try {
     const remoto = await nuvem.mapa(c, id);
+    // Este aparelho tem alterações que não chegaram à nuvem e a nuvem mudou depois delas: o mestre escolhe.
+    const recuperar =
+      local?.pendente &&
+      local.versao !== remoto.versao &&
+      window.confirm(
+        `Este aparelho tem alterações em “${local.mapa.nome}” que não chegaram à nuvem ` +
+          `(feitas em ${new Date(local.atualizadoEm).toLocaleString('pt-BR')}).\n\n` +
+          'OK: abrir as alterações deste aparelho (elas vão para a nuvem).\n' +
+          'Cancelar: abrir a versão da nuvem.',
+      );
     if (local?.pendente && local.versao === remoto.versao) fonte = local;
+    else if (local && recuperar) fonte = { ...local, versao: remoto.versao, pendente: true };
     else {
       const [img, nv, mem] = await Promise.all([
         remoto.imagemKey ? nuvem.baixarArquivo(c, id, 'imagem') : Promise.resolve(null),
@@ -362,7 +386,7 @@ async function abrirSalvo(c: string, id: string): Promise<void> {
     nevoa: fonte.nevoa,
     memoria: fonte.memoria,
   });
-  salvamento.iniciar(c, fonte.versao, fonte.pendente);
+  salvamento.iniciar(c, fonte.mapa.id, fonte.versao, fonte.pendente);
   status(`“${fonte.mapa.nome}” aberto.`);
 }
 
@@ -378,6 +402,7 @@ async function voltarAoInicio(): Promise<void> {
   document.body.classList.remove('com-mapa');
   painel.hidden = true;
   transmissao.fim();
+  atualizarInterface();
   status('Nenhum mapa aberto.');
   await inicio.mostrar();
 }
@@ -388,8 +413,20 @@ arquivo.addEventListener('change', () => {
   if (f) void abrirArquivo(f);
   arquivo.value = '';
 });
-$('abrir').addEventListener('click', () => arquivo.click());
-$('exemplo').addEventListener('click', () => void abrirExemplo());
+const nomeMapa = $<HTMLInputElement>('nome-mapa');
+nomeMapa.addEventListener('change', () => {
+  const nome = nomeMapa.value.trim().slice(0, 80);
+  if (!mapa || !nome || nome === mapa.nome) {
+    nomeMapa.value = mapa?.nome ?? '';
+    return;
+  }
+  alterarMapa({ ...mapa, nome }, `Mapa renomeado para “${nome}”.`);
+});
+
+// Ao esconder ou fechar a página, o que estiver esperando para salvar sai na hora.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && mapa) void salvamento.salvar();
+});
 $('voltar-inicio').addEventListener('click', () => void voltarAoInicio());
 
 const inicio = new TelaInicial($('inicio-conteudo'), {
@@ -401,9 +438,12 @@ const inicio = new TelaInicial($('inicio-conteudo'), {
 // ---------- Salvamento ----------
 
 const salvamento = new Salvamento(async () => {
-  if (!mapa) return null;
+  // Lê tudo antes de esperar a exportação da névoa: se o mapa mudar no meio, a fotografia não mistura.
+  const m = mapa;
+  const original = imagemOriginal;
+  if (!m) return null;
   const camadas = await nevoa.exportar();
-  return { mapa, imagem: imagemOriginal, ...camadas };
+  return { mapa: m, imagem: original, ...camadas };
 });
 const NOMES_ESTADO: Record<EstadoSalvamento, string> = {
   salvo: 'Salvo',
@@ -843,6 +883,7 @@ function atualizarInterface(): void {
     $<HTMLInputElement>('origem-x').value = arred(al.origemX);
     $<HTMLInputElement>('origem-y').value = arred(al.origemY);
     $('dado-imagem').textContent = `${piso.larguraPx} × ${piso.alturaPx} px`;
+    if (document.activeElement !== nomeMapa) nomeMapa.value = mapa.nome;
     $('dado-tamanho').textContent = `${mapa.largura} × ${mapa.altura} quadrados`;
   }
   mesa.aoMudarCamera?.();

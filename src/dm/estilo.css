@@ -184,6 +184,11 @@ body.arrastando .mesa {
   padding: 24px;
 }
 
+/* Sem mapa aberto, a cena some: a lista de mapas não fica sobre o mapa anterior. */
+body:not(.com-mapa) .mesa {
+  visibility: hidden;
+}
+
 body.com-mapa .vazio {
   display: none;
 }
@@ -493,4 +498,14 @@ a.botao.principal {
 .chip[data-estado='erro'] {
   color: #ff8a80;
   border-color: rgb(255 138 128 / 50%);
+}
+
+.campo-nome {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--borda);
+}
+
+.campo-nome input.texto {
+  width: 150px;
 }
