@@ -1,0 +1,9 @@
+# Copie para .dev.vars (nunca versionado). Valores apenas de desenvolvimento.
+APP_URL=http://localhost:5180
+ADMIN_EMAILS=dono@dev.local
+DEV_LOGIN=1
+# Login Google local: o mesmo cliente "dev" do fog-of-war-cloud (decisão 15). Preencha você mesmo, a partir
+# do .dev.vars do cloud; o endereço http://localhost:5180/api/auth/google/callback precisa estar autorizado
+# nesse cliente, no Google Cloud.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=

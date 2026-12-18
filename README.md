@@ -2,18 +2,28 @@
 
 Mesa de RPG com masmorras em 3D. O mestre conduz pelo computador dele, e uma TV ou o notebook de um jogador mostra só o que o grupo já descobriu.
 
-**Status:** etapa 0 e partes 1a a 1d prontas: abrir uma imagem de mapa, alinhar o grid, traçar paredes, portas e janelas, colocar miniaturas e ver a névoa se abrir, tudo em 3D. **Abrir janela da TV** abre a visão player, que recebe só o que foi descoberto; arraste-a para a TV e clique nela para tela cheia. O mapa ainda fica só na memória do navegador.
+**Status:** etapa 0 e partes 1a a 1d prontas, e a 1e-1 (nuvem no ambiente local): entrar, escolher a campanha, abrir e criar mapas, traçar paredes, portas e janelas, colocar miniaturas, abrir a névoa e mostrar na TV só o que foi descoberto. Tudo é salvo sozinho na nuvem, com cópia neste aparelho para funcionar sem internet. Falta a 1e-2: pôr o site no ar ([deploy](docs/deploy.md)).
 
 ## Como rodar
 
 Precisa do Node 24 ou mais novo.
 
+Na primeira vez:
+
 ```
 npm install
+cp .dev.vars.example .dev.vars
+npm run db:migrate
+npm run db:seed
+```
+
+Depois, sempre:
+
+```
 npm run dev
 ```
 
-Abra http://localhost:5180. Sem imagem à mão, use **Mapa de exemplo**.
+Abra http://localhost:5180 e entre como um dos usuários de teste (o banco local só tem dados fictícios). Sem imagem à mão, use **Mapa de exemplo**. `npm run db:reset` apaga o banco local e recomeça.
 
 | Atalho                               | Ação                                                           |
 | ------------------------------------ | -------------------------------------------------------------- |
@@ -39,6 +49,7 @@ Verificações: `npm test`, `npm run lint`, `npm run typecheck` e `npm run build
 
 - [Arquitetura](docs/arquitetura.md): câmera, formato do mapa, o que a visão player recebe, tecnologia, etapas e requisitos do PC.
 - [Decisões](docs/decisoes.md): o que já foi decidido e o que está em aberto.
+- [Deploy](docs/deploy.md): passos para pôr o site no ar.
 
 ## Origem
 

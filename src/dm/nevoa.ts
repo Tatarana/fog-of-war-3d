@@ -226,6 +226,37 @@ export class Nevoa {
     if (this.camadas) preencherTudo(this.camadas.nevoa, this.camadas.memoria, revelar);
   }
 
+  /** Névoa e memória em PNG, para salvar. */
+  async exportar(): Promise<{ nevoa: Blob | null; memoria: Blob | null }> {
+    const c = this.camadas;
+    if (!c) return { nevoa: null, memoria: null };
+    const png = (camada: CamadaCanvas): Promise<Blob | null> =>
+      new Promise((ok) => camada.canvas.toBlob(ok, 'image/png'));
+    const [nevoa, memoria] = await Promise.all([png(c.nevoa), png(c.memoria)]);
+    return { nevoa, memoria };
+  }
+
+  /**
+   * Carrega névoa e memória salvas. Chamar logo depois de `iniciar` com o mesmo mapa: a área das camadas
+   * depende do alinhamento, então o PNG salvo tem o tamanho certo. Se não tiver, é esticado para caber.
+   */
+  async carregar(nevoa: Blob | null, memoria: Blob | null): Promise<void> {
+    const c = this.camadas;
+    if (!c) return;
+    const desenhar = async (camada: CamadaCanvas, b: Blob | null): Promise<void> => {
+      if (!b) return;
+      const img = await createImageBitmap(b);
+      camada.ctx.save();
+      camada.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      camada.ctx.globalCompositeOperation = 'source-over';
+      camada.ctx.clearRect(0, 0, camada.largura, camada.altura);
+      camada.ctx.drawImage(img, 0, 0, camada.largura, camada.altura);
+      camada.ctx.restore();
+      img.close();
+    };
+    await Promise.all([desenhar(c.nevoa, nevoa), desenhar(c.memoria, memoria)]);
+  }
+
   /** Leitura de pontos das camadas compostas, para saber quem está escondido. */
   /**
    * Recortes para a visão player: a caixa da área descoberta, as três máscaras recortadas nela e a imagem do

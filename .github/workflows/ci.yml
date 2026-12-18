@@ -1,5 +1,8 @@
 # CI: confere formatação, lint, tipos, testes e build a cada push e pull request.
-# Ainda não há deploy: o site entra no ar na parte 1e (docs/arquitetura.md §7).
+# Deploy (parte 1e-2): todo push na main (ou "Run workflow" na main) prepara um deploy que FICA PARADO
+# esperando aprovação no environment "production" (Settings → Environments → Required reviewers). Ele fica
+# desligado até a variável de repositório DEPLOY_PRODUCAO = true e os segredos existirem (docs/deploy.md).
+# Pull requests (inclusive de forks) só rodam "verificar" e nunca recebem segredos.
 name: CI
 
 on:
@@ -26,8 +29,38 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      # O .dev.vars é ignorado no git; o modelo basta para gerar os tipos e rodar os testes.
+      - run: cp .dev.vars.example .dev.vars
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  deploy-producao:
+    name: Deploy em produção
+    needs: verificar
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.DEPLOY_PRODUCAO == 'true'
+    runs-on: ubuntu-latest
+    # O environment exige aprovação manual antes de qualquer passo (e guarda os segredos da Cloudflare).
+    environment:
+      name: production
+      url: https://fog-of-war-3d.fog-of-war.workers.dev
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-producao
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ENV: production
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      # Migrations sempre antes do código novo (testadas antes no ambiente local).
+      - run: npx wrangler d1 migrations apply DB --remote --env production
+      - run: npm run build
+      - run: npx wrangler deploy

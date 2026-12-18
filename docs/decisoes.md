@@ -20,6 +20,7 @@
 | 12  | 17/12/2026 | Nada instalado no PC do mestre: tudo no navegador. Mapas e campanhas salvos **na nuvem desde a etapa 1**, com login                       | Login e mapas na nuvem portados do cloud para a etapa 1, com cópia local. Worker, D1 e R2 próprios, sem dados do cloud |
 | 13  | 17/12/2026 | Notebook de jogador só na etapa 4, conectado pela Cloudflare. Arquitetura aprovada                                                        | Primeira sessão só com o PC do mestre e a TV no HDMI                                                                   |
 | 14  | 17/12/2026 | Etapa 1 dividida em cinco partes testáveis (1a a 1e). Código liberado: etapa 0 e depois 1a, em sequência                                  | Ver §7 da arquitetura                                                                                                  |
+| 15  | 17/12/2026 | Login Google: **reaproveitar os clientes OAuth do `fog-of-war-cloud`** (dev e prod), acrescentando os endereços de retorno do projeto 3D  | Mesma lista de usuários de teste e mesmo segredo nos dois apps. Parte 1e dividida em 1e-1 (local) e 1e-2 (produção)    |
 
 ### Regra da decisão 3
 

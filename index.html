@@ -10,7 +10,7 @@
     <header class="barra">
       <strong class="marca">Fog of War 3D <span>Mestre</span></strong>
 
-      <div class="grupo">
+      <div class="grupo" data-precisa-mapa>
         <button id="abrir" type="button" title="Abrir uma imagem de mapa (PNG, JPG ou WebP)">
           Abrir imagem
         </button>
@@ -18,6 +18,13 @@
           Mapa de exemplo
         </button>
         <input id="arquivo" type="file" accept="image/*" hidden />
+      </div>
+
+      <div class="grupo" data-precisa-mapa>
+        <button id="voltar-inicio" type="button" title="Salvar e voltar à lista de mapas">
+          Mapas
+        </button>
+        <span id="salvamento" class="chip" data-estado="salvo" title="Salvo na nuvem.">Salvo</span>
       </div>
 
       <div class="grupo" data-precisa-mapa role="group" aria-label="Ferramentas">
@@ -144,12 +151,10 @@
     <main class="area">
       <div id="mesa" class="mesa"></div>
 
-      <section id="vazio" class="vazio">
-        <h1>Abra um mapa para começar</h1>
-        <p>Use uma imagem de mapa (PNG, JPG ou WebP) ou arraste o arquivo para esta janela.</p>
-        <div class="acoes">
-          <button id="vazio-abrir" type="button" class="principal">Abrir imagem</button>
-          <button id="vazio-exemplo" type="button">Usar o mapa de exemplo</button>
+      <section id="inicio" class="vazio">
+        <div class="cartao">
+          <h1>Fog of War 3D</h1>
+          <div id="inicio-conteudo"></div>
         </div>
       </section>
 

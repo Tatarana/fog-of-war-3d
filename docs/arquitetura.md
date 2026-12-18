@@ -179,7 +179,7 @@ A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é e
 | 1b    | Traçar paredes e portas e vê-las subir em 3D na hora. **Feita**                                                                                   |
 | 1c    | Colocar e mover miniaturas e ver a névoa se abrir conforme a visão delas. Aqui entram as regras de cena e as camadas de névoa do cloud. **Feita** |
 | 1d    | Abrir a janela da TV, que só mostra o que foi descoberto. **Feita**                                                                               |
-| 1e    | Login e mapas salvos na nuvem, já no endereço de produção                                                                                         |
+| 1e    | Login e mapas salvos na nuvem, já no endereço de produção. **1e-1 (local) feita**; a 1e-2 (produção) espera os passos de [deploy](deploy.md)      |
 
 De 1a a 1d, tudo roda só no computador local; a 1e coloca o site no ar.
 

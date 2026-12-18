@@ -23,6 +23,10 @@ import { desenharMapaDeExemplo } from './exemplo';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { Mesa3D } from './mesa3d';
 import { Nevoa } from './nevoa';
+import { chaveDoRegistro, lerRegistro } from './armazenamento';
+import { TelaInicial } from './inicio';
+import { ErroNuvem, nuvem } from './nuvem';
+import { Salvamento, type EstadoSalvamento } from './salvamento';
 import { Transmissao } from './transmissao';
 import type { CameraJogadores } from '../shared/protocolo';
 
@@ -160,6 +164,7 @@ const editor = new Editor(
       historico.registrar(antes ?? mapa ?? novo);
       mapa = novo;
       mostrarMapa(mapa);
+      salvamento.agendar();
       atualizarInterface();
       status(mensagem);
     },
@@ -175,14 +180,17 @@ const editor = new Editor(
     },
     aoMoverMiniatura(m, de, para) {
       nevoa.marcarTrajeto(m, de, para);
+      salvamento.agendar();
       agendarRecomposicao();
     },
     pintarNevoa(p, raio, revelar) {
       nevoa.pincel(p, raio, revelar);
+      salvamento.agendar();
       agendarRecomposicao();
     },
     nevoaTudo(revelar) {
       nevoa.tudo(revelar);
+      salvamento.agendar();
       agendarRecomposicao();
       status(revelar ? 'Mapa inteiro revelado.' : 'Mapa inteiro coberto.');
     },
@@ -192,6 +200,8 @@ const editor = new Editor(
 
 let mapa: Mapa | null = null;
 let imagem: HTMLCanvasElement | null = null;
+/** Arquivo original da imagem do mapa, para salvar na nuvem. */
+let imagemOriginal: Blob | null = null;
 
 /** Alinhamento em andamento: `null` = desligado; `[]` = esperando o 1º canto; `[a]` = esperando o 2º. */
 let cantos: XY[] | null = null;
@@ -205,22 +215,19 @@ function status(texto: string): void {
 
 // ---------- Abrir mapa ----------
 
-function abrirMapa(
-  nome: string,
-  canvas: HTMLCanvasElement,
-  larguraPx: number,
-  alturaPx: number,
-): void {
-  mapa = criarMapa(nome, {
-    chave: novoId(),
-    larguraPx,
-    alturaPx,
-    alinhamento: alinhamentoInicial(larguraPx),
-  });
+/** Mostra um mapa na mesa: camadas de névoa (salvas ou novas), cena 3D, TV e salvamento. */
+async function exibirMapa(
+  m: Mapa,
+  canvas: HTMLCanvasElement | null,
+  original: Blob | null,
+  camadas: { nevoa: Blob | null; memoria: Blob | null } | null,
+): Promise<void> {
+  mapa = m;
   imagem = canvas;
-  nevoa.iniciar(mapa);
-  // Mapa novo: o primeiro passo é alinhar o grid.
-  $<HTMLDetailsElement>('painel-grid').open = true;
+  imagemOriginal = original;
+  nevoa.iniciar(m);
+  if (camadas) await nevoa.carregar(camadas.nevoa, camadas.memoria);
+  nevoa.recompor(m);
   historico.limpar();
   cancelarAlinhamento();
   editor.cancelar();
@@ -228,20 +235,60 @@ function abrirMapa(
   document.body.classList.add('com-mapa');
   painel.hidden = false;
   atualizarMargem();
-  mesa.definirMapa(mapa, imagem);
+  mesa.definirMapa(m, imagem);
+  atualizarMiniaturas(m);
   mesa.definirVista('isometrica');
   mesa.enquadrar(false);
   atualizarInterface();
   transmitir();
   transmissao.enviarCamera(false);
+}
+
+/** Campanha escolhida na tela inicial; mapas novos vão para ela. */
+function campanhaAtual(): string | null {
+  return inicio.campanha?.id ?? null;
+}
+
+async function abrirMapa(
+  nome: string,
+  canvas: HTMLCanvasElement,
+  larguraPx: number,
+  alturaPx: number,
+  original: Blob,
+): Promise<void> {
+  const c = campanhaAtual();
+  if (!c) {
+    status('Escolha uma campanha antes de abrir um mapa.');
+    return;
+  }
+  const m = criarMapa(nome, {
+    chave: novoId(),
+    larguraPx,
+    alturaPx,
+    alinhamento: alinhamentoInicial(larguraPx),
+  });
+  await exibirMapa(m, canvas, original, null);
+  // Mapa novo: o primeiro passo é alinhar o grid.
+  $<HTMLDetailsElement>('painel-grid').open = true;
+  salvamento.iniciar(c, 0, true);
   status(`“${nome}” aberto. Agora alinhe o grid com o da imagem.`);
 }
 
 async function abrirArquivo(arquivo: File): Promise<void> {
+  if (!campanhaAtual()) {
+    status('Entre e escolha uma campanha antes de abrir um mapa.');
+    return;
+  }
   status('Abrindo a imagem…');
   try {
     const img = await carregarImagem(arquivo, mesa.ladoMaximoDeTextura);
-    abrirMapa(arquivo.name.replace(/\.[^.]+$/, ''), img.canvas, img.larguraPx, img.alturaPx);
+    await abrirMapa(
+      arquivo.name.replace(/\.[^.]+$/, ''),
+      img.canvas,
+      img.larguraPx,
+      img.alturaPx,
+      arquivo,
+    );
     if (img.canvas.width < img.larguraPx)
       status(
         `Imagem grande: exibida com ${img.canvas.width} px de largura, o máximo desta placa de vídeo. O alinhamento usa o tamanho original.`,
@@ -251,8 +298,10 @@ async function abrirArquivo(arquivo: File): Promise<void> {
   }
 }
 
-function abrirExemplo(): void {
+async function abrirExemplo(): Promise<void> {
   const original = desenharMapaDeExemplo();
+  const blob = await new Promise<Blob | null>((ok) => original.toBlob(ok, 'image/png'));
+  if (!blob) return;
   const t = tamanhoQueCabe(original.width, original.height, mesa.ladoMaximoDeTextura);
   let canvas = original;
   if (t.largura < original.width) {
@@ -261,7 +310,76 @@ function abrirExemplo(): void {
     canvas.height = t.altura;
     canvas.getContext('2d')?.drawImage(original, 0, 0, t.largura, t.altura);
   }
-  abrirMapa('Mapa de exemplo', canvas, original.width, original.height);
+  await abrirMapa('Mapa de exemplo', canvas, original.width, original.height, blob);
+}
+
+/**
+ * Abre um mapa salvo. Usa a cópia deste aparelho se ela tiver alterações ainda não enviadas sobre a mesma
+ * versão da nuvem, ou se não houver conexão; senão, baixa da nuvem.
+ */
+async function abrirSalvo(c: string, id: string): Promise<void> {
+  status('Abrindo o mapa…');
+  const local = await lerRegistro(chaveDoRegistro(c, id)).catch(() => undefined);
+  let fonte: {
+    mapa: Mapa;
+    versao: number;
+    pendente: boolean;
+    imagem: Blob | null;
+    nevoa: Blob | null;
+    memoria: Blob | null;
+  };
+  try {
+    const remoto = await nuvem.mapa(c, id);
+    if (local?.pendente && local.versao === remoto.versao) fonte = local;
+    else {
+      const [img, nv, mem] = await Promise.all([
+        remoto.imagemKey ? nuvem.baixarArquivo(c, id, 'imagem') : Promise.resolve(null),
+        remoto.nevoaKey ? nuvem.baixarArquivo(c, id, 'nevoa') : Promise.resolve(null),
+        remoto.memoriaKey ? nuvem.baixarArquivo(c, id, 'memoria') : Promise.resolve(null),
+      ]);
+      fonte = {
+        mapa: remoto.mapa,
+        versao: remoto.versao,
+        pendente: false,
+        imagem: img,
+        nevoa: nv,
+        memoria: mem,
+      };
+    }
+  } catch (e) {
+    if (!(e instanceof ErroNuvem) || !e.semConexao || !local) {
+      status(
+        e instanceof Error ? `Não foi possível abrir: ${e.message}` : 'Não foi possível abrir.',
+      );
+      return;
+    }
+    fonte = local;
+  }
+  let canvas: HTMLCanvasElement | null = null;
+  if (fonte.mapa.piso && fonte.imagem)
+    canvas = (await carregarImagem(fonte.imagem, mesa.ladoMaximoDeTextura)).canvas;
+  await exibirMapa(fonte.mapa, canvas, fonte.imagem, {
+    nevoa: fonte.nevoa,
+    memoria: fonte.memoria,
+  });
+  salvamento.iniciar(c, fonte.versao, fonte.pendente);
+  status(`“${fonte.mapa.nome}” aberto.`);
+}
+
+/** Volta à lista de mapas, salvando antes. */
+async function voltarAoInicio(): Promise<void> {
+  if (mapa) await salvamento.salvar().catch(() => undefined);
+  salvamento.parar();
+  mapa = null;
+  imagem = null;
+  imagemOriginal = null;
+  cancelarAlinhamento();
+  editor.cancelar();
+  document.body.classList.remove('com-mapa');
+  painel.hidden = true;
+  transmissao.fim();
+  status('Nenhum mapa aberto.');
+  await inicio.mostrar();
 }
 
 const arquivo = $<HTMLInputElement>('arquivo');
@@ -270,8 +388,47 @@ arquivo.addEventListener('change', () => {
   if (f) void abrirArquivo(f);
   arquivo.value = '';
 });
-for (const id of ['abrir', 'vazio-abrir']) $(id).addEventListener('click', () => arquivo.click());
-for (const id of ['exemplo', 'vazio-exemplo']) $(id).addEventListener('click', abrirExemplo);
+$('abrir').addEventListener('click', () => arquivo.click());
+$('exemplo').addEventListener('click', () => void abrirExemplo());
+$('voltar-inicio').addEventListener('click', () => void voltarAoInicio());
+
+const inicio = new TelaInicial($('inicio-conteudo'), {
+  abrir: abrirSalvo,
+  novoDeImagem: () => arquivo.click(),
+  novoExemplo: () => void abrirExemplo(),
+});
+
+// ---------- Salvamento ----------
+
+const salvamento = new Salvamento(async () => {
+  if (!mapa) return null;
+  const camadas = await nevoa.exportar();
+  return { mapa, imagem: imagemOriginal, ...camadas };
+});
+const NOMES_ESTADO: Record<EstadoSalvamento, string> = {
+  salvo: 'Salvo',
+  salvando: 'Salvando…',
+  pendente: 'A enviar',
+  conflito: 'Conflito',
+  erro: 'Erro ao salvar',
+};
+salvamento.aoMudarEstado = (e, detalhe) => {
+  const chip = $('salvamento');
+  chip.textContent = NOMES_ESTADO[e];
+  chip.title = detalhe;
+  chip.dataset.estado = e;
+  if (e === 'conflito') {
+    status(detalhe);
+    const sobrescrever = window.confirm(
+      `${detalhe}\n\nOK: gravar a versão deste aparelho por cima.\nCancelar: voltar à lista e abrir a versão da nuvem.`,
+    );
+    if (sobrescrever) void salvamento.sobrescrever(salvamento.conflito);
+    else {
+      salvamento.parar();
+      void voltarAoInicio();
+    }
+  } else if (e === 'erro') status(detalhe);
+};
 
 // Arrastar e soltar um arquivo na janela.
 let arrastosDeArquivo = 0;
@@ -305,6 +462,7 @@ function aplicarAlinhamento(al: Alinhamento): void {
   historico.registrar(mapa);
   mapa = realinhar(mapa, al);
   mostrarMapa(mapa);
+  salvamento.agendar();
   atualizarInterface();
 }
 
@@ -398,6 +556,7 @@ function desfazer(): void {
   editor.limparSelecao();
   mostrarMapa(mapa);
   atualizarInterface();
+  salvamento.agendar();
   status('Desfeito.');
 }
 
@@ -410,6 +569,7 @@ function refazer(): void {
   editor.limparSelecao();
   mostrarMapa(mapa);
   atualizarInterface();
+  salvamento.agendar();
   status('Refeito.');
 }
 
@@ -690,6 +850,8 @@ function atualizarInterface(): void {
 }
 
 atualizarInterface();
+void inicio.mostrar();
 
 // Só no ambiente local: acesso para inspecionar a cena pelo console do navegador.
-if (import.meta.env.DEV) Object.assign(window, { __fog: { mesa, editor, mapa: () => mapa } });
+if (import.meta.env.DEV)
+  Object.assign(window, { __fog: { mesa, editor, salvamento, mapa: () => mapa } });

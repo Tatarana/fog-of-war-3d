@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fog-of-war-3d",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+
+  // Duas páginas (index.html e jogador.html); o Worker só atende /api/*.
+  "assets": {
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"],
+  },
+
+  // Ambiente local: banco e armazenamento simulados em .wrangler/state.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fog-of-war-3d",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [{ "binding": "ARQUIVOS", "bucket_name": "fog-of-war-3d" }],
+
+  // Produção (parte 1e-2): recursos próprios, separados do fog-of-war-cloud.
+  "env": {
+    "production": {
+      "name": "fog-of-war-3d",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "fog-of-war-3d",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "r2_buckets": [{ "binding": "ARQUIVOS", "bucket_name": "fog-of-war-3d" }],
+      "vars": { "APP_URL": "https://fog-of-war-3d.fog-of-war.workers.dev" },
+    },
+  },
+}

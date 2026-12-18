@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client"]
   },
-  "include": ["src", "tests"]
+  "include": ["src/motor", "src/dm", "src/jogador", "src/shared", "tests/motor", "tests/dm"]
 }
