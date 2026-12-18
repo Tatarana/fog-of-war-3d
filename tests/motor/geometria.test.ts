@@ -103,3 +103,19 @@ describe('distanciaAoSegmento', () => {
     expect(distanciaAoSegmento({ x: 13, y: 4 }, [0, 0], [10, 0])).toBeCloseTo(5);
   });
 });
+
+describe('junções', () => {
+  it('a visão não escapa pela junção entre porta e parede (bug achado pelo teste do filtro)', () => {
+    // Sala 0..10 × 0..8 com uma porta fechada na parede sul (x de 4,5 a 5,5), vista de (4,5; 3,5).
+    const segs = [
+      { a: [0, 0], b: [10, 0] },
+      { a: [10, 0], b: [10, 8] },
+      { a: [10, 8], b: [5.5, 8] },
+      { a: [4.5, 8], b: [5.5, 8] },
+      { a: [4.5, 8], b: [0, 8] },
+      { a: [0, 8], b: [0, 0] },
+    ] as const;
+    const poly = poligonoDeVisao(4.5, 3.5, 30, segs);
+    expect(poly.filter(([, y]) => y > 8 + 1e-6)).toEqual([]);
+  });
+});

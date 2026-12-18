@@ -8,6 +8,9 @@ import type { Objeto, Ponto, Segmento, XY } from './tipos';
 const TAU = 2 * Math.PI;
 const normalizar = (a: number): number => ((a % TAU) + TAU) % TAU;
 
+/** Folga relativa nas pontas dos segmentos, contra erro de arredondamento. */
+const TOLERANCIA_PONTA = 1e-9;
+
 /** Raios fixos do polígono de visibilidade, além dos que miram as pontas dos segmentos. */
 export const RAIOS_BASE = 64;
 
@@ -29,7 +32,9 @@ export function cruzamentoDoRaio(
   if (Math.abs(den) < 1e-9) return null;
   const t = ((x1 - px) * ey - (y1 - py) * ex) / den;
   const u = ((x1 - px) * dy - (y1 - py) * dx) / den;
-  return t >= 0 && u >= 0 && u <= 1 ? t : null;
+  // Tolerância nas pontas: um raio mirado exatamente na junção de dois segmentos (porta e parede, por exemplo)
+  // poderia errar os dois por arredondamento e escapar pela fresta. Achado pelo teste do filtro (filtro.test.ts).
+  return t >= 0 && u >= -TOLERANCIA_PONTA && u <= 1 + TOLERANCIA_PONTA ? t : null;
 }
 
 /**

@@ -306,12 +306,14 @@ body.com-mapa .vazio {
   border-bottom: 1px solid var(--borda);
 }
 
+#painel-tv,
 #painel-nevoa {
   padding-bottom: 10px;
   margin-bottom: 10px;
   border-bottom: 1px solid var(--borda);
 }
 
+#painel-tv summary,
 #painel-nevoa summary,
 #painel-grid summary {
   cursor: pointer;

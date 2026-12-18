@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { Mapa, Parede, Porta, XY } from '../motor';
-import { ALTURA_REBAIXADA, naFrente, type ModoCorte } from './corte';
+import { ALTURA_REBAIXADA, escondeFoco, naFrente, type ModoCorte } from './corte';
 import { aplicarNevoa, type UniformsNevoa } from './nevoa';
 
 /** Espessura da parede, em quadrados. */
@@ -21,6 +21,8 @@ interface Peca {
   /** Partes que encolhem ou ficam transparentes no corte. */
   partes: THREE.Mesh[];
   meio: XY;
+  a: XY;
+  b: XY;
   tipo: 'parede' | 'porta';
   id: string;
   /** Altura de cada parte quando inteira. */
@@ -131,6 +133,8 @@ export class CamadaDeParedes {
       objeto,
       partes,
       meio: { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 },
+      a: { x: a[0], y: a[1] },
+      b: { x: b[0], y: b[1] },
       tipo,
       id,
       alturas: partes.map((m) => m.scale.y),
@@ -242,9 +246,11 @@ export class CamadaDeParedes {
   }
 
   /** Aplica o corte das paredes da frente para a câmera atual. */
-  aplicarCorte(alvo: XY, azimute: number, elevacao: number): void {
+  aplicarCorte(alvo: XY, azimute: number, elevacao: number, focos: readonly XY[] = []): void {
     for (const peca of this.pecas) {
-      const frente = naFrente(peca.meio, alvo, azimute, elevacao);
+      const frente =
+        naFrente(peca.meio, alvo, azimute, elevacao) ||
+        escondeFoco(peca.a, peca.b, focos, azimute, elevacao);
       peca.partes.forEach((m, i) => {
         const alturaInteira = peca.alturas[i] ?? 1;
         const base = m.position.y;

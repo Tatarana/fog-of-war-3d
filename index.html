@@ -155,6 +155,24 @@
 
       <aside id="painel" class="painel" hidden>
         <section id="painel-edicao" aria-live="polite"></section>
+        <details id="painel-tv" open>
+          <summary>Tela dos jogadores</summary>
+          <p class="dica" id="estado-tv">Nenhuma tela aberta.</p>
+          <div class="acoes-painel">
+            <button id="abrir-tv" type="button" class="principal">Abrir janela da TV</button>
+          </div>
+          <label class="linha">
+            <span>Câmera da TV</span>
+            <select id="camera-tv">
+              <option value="espelhar">espelha a sua</option>
+              <option value="grupo">segue o grupo</option>
+              <option value="fixa">fixa</option>
+            </select>
+          </label>
+          <div class="acoes-painel">
+            <button id="enviar-enquadramento" type="button">Enviar meu enquadramento</button>
+          </div>
+        </details>
         <details id="painel-nevoa" open>
           <summary>Névoa e visão</summary>
           <label

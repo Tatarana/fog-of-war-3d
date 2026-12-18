@@ -2,7 +2,7 @@
 
 Mesa de RPG com masmorras em 3D. O mestre conduz pelo computador dele, e uma TV ou o notebook de um jogador mostra só o que o grupo já descobriu.
 
-**Status:** etapa 0 e partes 1a, 1b e 1c prontas: abrir uma imagem de mapa, alinhar o grid, traçar paredes, portas e janelas, colocar miniaturas e ver a névoa se abrir conforme o que os jogadores veem, tudo em 3D. A caixa **Ver como os jogadores** mostra o que a TV vai mostrar. O mapa ainda fica só na memória do navegador.
+**Status:** etapa 0 e partes 1a a 1d prontas: abrir uma imagem de mapa, alinhar o grid, traçar paredes, portas e janelas, colocar miniaturas e ver a névoa se abrir, tudo em 3D. **Abrir janela da TV** abre a visão player, que recebe só o que foi descoberto; arraste-a para a TV e clique nela para tela cheia. O mapa ainda fica só na memória do navegador.
 
 ## Como rodar
 

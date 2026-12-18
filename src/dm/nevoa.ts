@@ -11,7 +11,9 @@ import {
   enquadrarCamadas,
   escuridaoAtiva,
   iniciarCamadas,
+  caixaDescoberta,
   limitesDaImagem,
+  quadradoParaPx,
   marcarTrajetoNaMemoria,
   preencherTudo,
   transformarCamada,
@@ -24,6 +26,7 @@ import {
   type OpcoesVisao,
   type XY,
 } from '../motor';
+import type { ImagensJogadores } from '../shared/protocolo';
 
 type NomeCamada = 'nevoa' | 'memoria' | 'visao' | 'cobertura' | 'escuridao';
 
@@ -224,6 +227,92 @@ export class Nevoa {
   }
 
   /** Leitura de pontos das camadas compostas, para saber quem está escondido. */
+  /**
+   * Recortes para a visão player: a caixa da área descoberta, as três máscaras recortadas nela e a imagem do
+   * piso recortada, com o que está coberto apagado. Nada fora da caixa sai, nem o tamanho do mapa.
+   */
+  async recortesParaJogadores(
+    mapa: Mapa,
+    piso: HTMLCanvasElement | null,
+  ): Promise<ImagensJogadores | null> {
+    const e = this.area;
+    const c = this.camadas;
+    if (!e || !c) return null;
+    const cob = c.cobertura.ctx.getImageData(0, 0, c.cobertura.largura, c.cobertura.altura);
+    const caixa = caixaDescoberta((i) => cob.data[i * 4 + 3] ?? 255, cob.width, cob.height);
+    if (!caixa) return null;
+    // Um pouco de folga, para a borda suave da área descoberta não ser cortada.
+    const folga = 2;
+    const u0 = Math.max(0, caixa.u0 - folga);
+    const v0 = Math.max(0, caixa.v0 - folga);
+    const u1 = Math.min(cob.width, caixa.u1 + folga);
+    const v1 = Math.min(cob.height, caixa.v1 + folga);
+    const w = u1 - u0;
+    const h = v1 - v0;
+    const area = {
+      x0: e.x0 + u0 / e.K,
+      y0: e.y0 + v0 / e.K,
+      x1: e.x0 + u1 / e.K,
+      y1: e.y0 + v1 / e.K,
+    };
+    const alfa = (camada: CamadaCanvas): Uint8Array => {
+      const d = camada.ctx.getImageData(u0, v0, w, h).data;
+      const r = new Uint8Array(w * h);
+      for (let i = 0; i < r.length; i++) r[i] = d[i * 4 + 3] ?? 255;
+      return r;
+    };
+    const mascaras = {
+      largura: w,
+      altura: h,
+      cobertura: alfa(c.cobertura),
+      visao: alfa(c.visao),
+      escuridao: alfa(c.escuridao),
+    };
+
+    let blob: Blob | null = null;
+    if (piso && mapa.piso) {
+      const al = mapa.piso.alinhamento;
+      // O canvas do piso pode estar reduzido em relação à imagem original.
+      const s = piso.width / mapa.piso.larguraPx;
+      const [px0, py0] = quadradoParaPx(al, area.x0, area.y0);
+      const [px1, py1] = quadradoParaPx(al, area.x1, area.y1);
+      const pxPorQuadrado = Math.min(64, al.pxPorQuadrado * s);
+      const saida = document.createElement('canvas');
+      saida.width = Math.max(1, Math.round((area.x1 - area.x0) * pxPorQuadrado));
+      saida.height = Math.max(1, Math.round((area.y1 - area.y0) * pxPorQuadrado));
+      const ctx = saida.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(
+          piso,
+          px0 * s,
+          py0 * s,
+          (px1 - px0) * s,
+          (py1 - py0) * s,
+          0,
+          0,
+          saida.width,
+          saida.height,
+        );
+        // Apaga o que está coberto: a máscara opaca onde está descoberto, em "destination-in".
+        const m = document.createElement('canvas');
+        m.width = w;
+        m.height = h;
+        const mc = m.getContext('2d');
+        if (mc) {
+          const img = mc.createImageData(w, h);
+          for (let i = 0; i < w * h; i++)
+            img.data[i * 4 + 3] = 255 - (mascaras.cobertura[i] ?? 255);
+          mc.putImageData(img, 0, 0);
+          ctx.globalCompositeOperation = 'destination-in';
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(m, 0, 0, saida.width, saida.height);
+        }
+        blob = await new Promise<Blob | null>((ok) => saida.toBlob(ok, 'image/webp', 0.9));
+      }
+    }
+    return { area, piso: blob, mascaras };
+  }
+
   amostras(): Amostras {
     const ler = (nome: 'cobertura' | 'escuridao'): ((x: number, y: number) => number) => {
       return (x, y) => {
@@ -294,4 +383,41 @@ if (uLigada > 0.5) {
       );
   };
   material.needsUpdate = true;
+}
+
+/** Textura de máscara a partir de um byte de alfa por pixel (usada na visão player). */
+export function texturaDeMascara(
+  alfa: Uint8Array,
+  largura: number,
+  altura: number,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = largura;
+  canvas.height = altura;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(largura, altura);
+    for (let i = 0; i < largura * altura; i++) img.data[i * 4 + 3] = alfa[i] ?? 255;
+    ctx.putImageData(img, 0, 0);
+  }
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.NoColorSpace;
+  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.flipY = false;
+  return t;
+}
+
+/** Uniforms da névoa vazios (tudo coberto até chegar a primeira máscara). */
+export function novosUniformsNevoa(): UniformsNevoa {
+  return {
+    uCobertura: { value: null },
+    uVisao: { value: null },
+    uEscuridao: { value: null },
+    uArea: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uModo: { value: 1 },
+    uEscuridaoAtiva: { value: 0 },
+    uLigada: { value: 1 },
+  };
 }

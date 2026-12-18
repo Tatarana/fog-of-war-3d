@@ -23,6 +23,8 @@ import { desenharMapaDeExemplo } from './exemplo';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { Mesa3D } from './mesa3d';
 import { Nevoa } from './nevoa';
+import { Transmissao } from './transmissao';
+import type { CameraJogadores } from '../shared/protocolo';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -60,6 +62,7 @@ function mostrarMapa(m: Mapa): void {
   nevoa.recompor(m);
   mesa.atualizarMapa(m);
   atualizarMiniaturas(m);
+  transmitir();
 }
 
 /** O pincel de névoa pode carimbar várias vezes por movimento; a recomposição sai uma vez por quadro. */
@@ -72,6 +75,80 @@ function agendarRecomposicao(): void {
     nevoa.recompor(mapa);
     atualizarMiniaturas();
     mesa.pedirDesenho();
+    transmitir();
+  });
+}
+
+// ---------- Tela dos jogadores (TV) ----------
+
+const transmissao = new Transmissao({
+  mapa: () => mapa,
+  nevoa,
+  piso: () => imagem,
+  escondida: (t) => escondidas.has(t.id),
+  corte: () => $<HTMLSelectElement>('corte').value as ModoCorte,
+  camera: cameraDaTv,
+});
+
+/** Enquadramento guardado pelo botão "Enviar meu enquadramento" (modo "fixa"). */
+let enquadramentoFixo: CameraJogadores | null = null;
+
+function modoCameraTv(): string {
+  return $<HTMLSelectElement>('camera-tv').value;
+}
+
+function cameraDaTv(): CameraJogadores | null {
+  if (!mapa) return null;
+  const minha = mesa.estadoCamera;
+  const modo = modoCameraTv();
+  if (modo === 'fixa') return enquadramentoFixo ?? minha;
+  if (modo === 'grupo') {
+    const js = mapa.miniaturas.filter((t) => t.lado === 'jogador');
+    if (!js.length) return minha;
+    const x = js.reduce((s, t) => s + t.x, 0) / js.length;
+    const y = js.reduce((s, t) => s + t.y, 0) / js.length;
+    return { ...minha, alvoX: x, alvoZ: y };
+  }
+  return minha;
+}
+
+/** A cena e os recortes vão para a TV; no modo "segue o grupo", a câmera também. */
+function transmitir(): void {
+  if (!mapa) return;
+  transmissao.atualizar();
+  if (modoCameraTv() === 'grupo') transmissao.enviarCamera(true);
+}
+
+transmissao.aoMudarTelas = (n) => {
+  $('estado-tv').textContent = n
+    ? `TV aberta. Arraste a janela para a TV e clique nela para pôr em tela cheia.`
+    : 'Nenhuma tela aberta.';
+};
+
+$('abrir-tv').addEventListener('click', () => {
+  const janela = window.open(
+    '/jogador.html',
+    'fog-of-war-3d-tv',
+    'popup=yes,width=1280,height=720',
+  );
+  if (!janela)
+    status('O navegador bloqueou a janela da TV. Permita janelas pop-up para este site.');
+});
+$('camera-tv').addEventListener('change', () => transmissao.enviarCamera(true));
+$('enviar-enquadramento').addEventListener('click', () => {
+  enquadramentoFixo = mesa.estadoCamera;
+  $<HTMLSelectElement>('camera-tv').value = 'fixa';
+  transmissao.enviarCamera(true);
+  status('Enquadramento enviado à TV. A câmera da TV ficou fixa.');
+});
+
+/** No modo "espelha a sua", a câmera da TV acompanha a do mestre, no máximo uma vez por quadro. */
+let cameraAgendada = 0;
+function espelharCamera(): void {
+  if (cameraAgendada || modoCameraTv() !== 'espelhar') return;
+  cameraAgendada = requestAnimationFrame(() => {
+    cameraAgendada = 0;
+    transmissao.enviarCamera(false);
   });
 }
 
@@ -155,6 +232,8 @@ function abrirMapa(
   mesa.definirVista('isometrica');
   mesa.enquadrar(false);
   atualizarInterface();
+  transmitir();
+  transmissao.enviarCamera(false);
   status(`“${nome}” aberto. Agora alinhe o grid com o da imagem.`);
 }
 
@@ -351,7 +430,10 @@ ima.addEventListener('change', () => {
   editor.atualizar();
 });
 const corte = $<HTMLSelectElement>('corte');
-corte.addEventListener('change', () => mesa.definirModoCorte(corte.value as ModoCorte));
+corte.addEventListener('change', () => {
+  mesa.definirModoCorte(corte.value as ModoCorte);
+  transmissao.enviarCena();
+});
 
 // ---------- Névoa e visão ----------
 
@@ -415,6 +497,7 @@ const mostrarGrid = $<HTMLInputElement>('mostrar-grid');
 mostrarGrid.addEventListener('change', () => mesa.definirGridVisivel(mostrarGrid.checked));
 
 mesa.aoMudarCamera = () => {
+  espelharCamera();
   const giro = mesa.passoDeGiro * 90;
   $('camera-info').textContent = mapa
     ? `Zoom ${Math.round(mesa.zoom * 100)}% · ${mesa.vista === 'cima' ? 'de cima' : 'isométrica'}${giro ? `, girada ${giro}°` : ''}`

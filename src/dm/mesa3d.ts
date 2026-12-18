@@ -402,6 +402,21 @@ export class Mesa3D {
     this.zoomNoPonto(fator, r.left + r.width / 2, r.top + r.height / 2);
   }
 
+  /** Estado da câmera (o destino, se estiver animando). */
+  get estadoCamera(): EstadoCamera {
+    return { ...(this.animacao?.para ?? this.estado) };
+  }
+
+  /** Põe a câmera num estado vindo de fora (a TV seguindo o mestre). */
+  definirCamera(e: EstadoCamera, animar: boolean): void {
+    if (animar) this.animarPara(e);
+    else {
+      this.cancelarAnimacao();
+      this.estado = { ...e };
+      this.mudouCamera();
+    }
+  }
+
   /** Gira 90° em torno do centro da tela. `sentido` = +1 (horário) ou −1. */
   girar(sentido: 1 | -1): void {
     const base = this.animacao?.para ?? this.estado;
@@ -528,6 +543,7 @@ export class Mesa3D {
       { x: this.estado.alvoX, y: this.estado.alvoZ },
       this.estado.azimute,
       this.estado.elevacao,
+      this.mapa?.miniaturas ?? [],
     );
     this.renderer.render(this.cena, this.camera);
     if (this.animacao) this.pedirDesenho();

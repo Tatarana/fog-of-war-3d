@@ -35,7 +35,7 @@ A janela da TV recebe só o pacote filtrado, mesmo estando no PC do mestre. Assi
 
 - **Isométrica, estilo Diablo:** projeção ortográfica, inclinação fixa, zoom e arraste. O giro é em passos de 90°.
 - **O mestre controla a câmera da TV.** Ele tem a própria câmera e três opções para a TV: enviar o enquadramento atual, espelhar a dele ou seguir o grupo.
-- **Paredes da frente:** numa vista isométrica, elas tapam o interior da sala. O mestre escolhe entre **rebaixadas** (padrão) e **transparentes**, e pode trocar durante a sessão. A escolha vale também para a visão player. São cortadas as paredes que ficam entre a câmera e o centro da tela.
+- **Paredes da frente:** numa vista isométrica, elas tapam o interior da sala. O mestre escolhe entre **rebaixadas** (padrão) e **transparentes**, e pode trocar durante a sessão. A escolha vale também para a visão player. São cortadas as paredes que ficam entre a câmera e o centro da tela, e as que ficam logo à frente de uma miniatura (para ela não sumir num corredor estreito).
 - **Área não descoberta:** vazio escuro, sem contorno. Área lembrada: peças esmaecidas, sem criaturas.
 - **Editar paredes:** o mestre alterna para uma vista de cima, mais precisa para traçar sobre a imagem.
 
@@ -80,7 +80,17 @@ Regras do filtro, além das da decisão 3:
 | Limites da câmera revelam o tamanho do mapa   | A visão player não recebe o tamanho total                    |
 | Imagem do piso com salas escondidas           | Só saem os recortes descobertos; a imagem inteira, nunca     |
 
-**Teste obrigatório:** um mapa de teste com segredos espalhados gera pacotes em várias situações, e o teste falha se qualquer segredo aparecer.
+**Teste obrigatório:** um mapa de teste com segredos espalhados gera pacotes em várias situações, e o teste falha se qualquer segredo aparecer (`tests/motor/filtro.test.ts`).
+
+Como ficou na parte 1d:
+
+- O filtro (`motor/filtro.ts`) usa a pergunta "este ponto está descoberto?", respondida pela camada de cobertura.
+- Paredes saem em trechos de até 0,25 quadrado além do visto. Trechos alinhados que se encostam viram um só, para a porta secreta não deixar emenda.
+- Criaturas visíveis vão **sem nome**; jogadores vão com nome. Trancada, secreta, sangue frio e notas nunca saem.
+- Identificadores são resumos do original com um sal da sessão.
+- A imagem do piso e as máscaras vão recortadas na caixa da área descoberta, com o coberto apagado.
+- Por enquanto, a cena filtrada vai inteira a cada mudança, porque é pequena e o canal é local. As diferenças entram na etapa 4, com a rede.
+- O teste achou um vazamento real: um raio mirado na junção exata entre porta e parede escapava pela fresta, por arredondamento. Corrigido em `motor/geometria.ts`. A geometria veio do `fog-of-war-cloud`, que provavelmente tem o mesmo problema.
 
 ## 5. Tecnologia
 
@@ -168,7 +178,7 @@ A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é e
 | 1a    | Abrir uma imagem, alinhar o grid e ver o mapa na vista isométrica, com zoom, arraste e giro. **Feita**                                            |
 | 1b    | Traçar paredes e portas e vê-las subir em 3D na hora. **Feita**                                                                                   |
 | 1c    | Colocar e mover miniaturas e ver a névoa se abrir conforme a visão delas. Aqui entram as regras de cena e as camadas de névoa do cloud. **Feita** |
-| 1d    | Abrir a janela da TV, que só mostra o que foi descoberto                                                                                          |
+| 1d    | Abrir a janela da TV, que só mostra o que foi descoberto. **Feita**                                                                               |
 | 1e    | Login e mapas salvos na nuvem, já no endereço de produção                                                                                         |
 
 De 1a a 1d, tudo roda só no computador local; a 1e coloca o site no ar.

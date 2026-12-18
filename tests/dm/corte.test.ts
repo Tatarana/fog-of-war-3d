@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { naFrente } from '../../src/dm/corte';
+import { escondeFoco, naFrente } from '../../src/dm/corte';
 import { AZIMUTE_INICIAL, ELEVACAO_CIMA, ELEVACAO_ISOMETRICA } from '../../src/dm/camera';
 
 const alvo = { x: 10, y: 10 };
@@ -22,5 +22,29 @@ describe('naFrente', () => {
 
   it('na vista de cima, nada é cortado', () => {
     expect(naFrente({ x: 10, y: 14 }, alvo, AZIMUTE_INICIAL, ELEVACAO_CIMA)).toBe(false);
+  });
+});
+
+describe('escondeFoco', () => {
+  const az = AZIMUTE_INICIAL; // câmera no sudeste
+  const mini = [{ x: 5.5, y: 4.5 }];
+
+  it('a parede sul de um corredor, logo à frente da miniatura, é rebaixada', () => {
+    expect(escondeFoco({ x: 3, y: 5 }, { x: 8, y: 5 }, mini, az, ELEVACAO_ISOMETRICA)).toBe(true);
+  });
+
+  it('a parede norte, atrás da miniatura, continua inteira', () => {
+    expect(escondeFoco({ x: 3, y: 4 }, { x: 8, y: 4 }, mini, az, ELEVACAO_ISOMETRICA)).toBe(false);
+  });
+
+  it('parede à frente mas longe, ou fora da faixa da miniatura, não conta', () => {
+    expect(escondeFoco({ x: 3, y: 9 }, { x: 8, y: 9 }, mini, az, ELEVACAO_ISOMETRICA)).toBe(false);
+    expect(escondeFoco({ x: 12, y: 2 }, { x: 12, y: 3 }, mini, az, ELEVACAO_ISOMETRICA)).toBe(
+      false,
+    );
+  });
+
+  it('na vista de cima, nada é cortado', () => {
+    expect(escondeFoco({ x: 3, y: 5 }, { x: 8, y: 5 }, mini, az, ELEVACAO_CIMA)).toBe(false);
   });
 });
