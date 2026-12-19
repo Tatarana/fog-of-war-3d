@@ -1,8 +1,8 @@
 # Fog of War 3D: deploy
 
-**Status:** parte 1e-1 pronta no ambiente local. A produção (parte 1e-2) espera os passos abaixo, que são feitos nas contas do grupo.
+**Status:** produção no ar desde 19/12/2026. Os passos abaixo ficam como referência.
 
-**Ambientes:** só **local** e **produção**, como no `fog-of-war-cloud`. O deploy é sempre feito pelo CI e **nunca roda sozinho**: cada push na `main` deixa o deploy parado até alguém aprovar no GitHub.
+**Ambientes:** só **local** e **produção**, como no `fog-of-war-cloud`. O deploy é sempre feito pelo CI: cada push na `main` publica em produção. Enquanto não houver uma v1, o environment não exige aprovação; depois, basta ligar **Required reviewers** nele.
 
 Todos os recursos na Cloudflare se chamam **`fog-of-war-3d`** e ficam na mesma conta do `fog-of-war-cloud`, mas separados dele: nenhum dado é compartilhado (decisão 12).
 
@@ -43,14 +43,16 @@ Os redirects do cloud continuam como estão. A lista de **Test users** é a mesm
 
 Para o login Google no ambiente local, copie `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` do `.dev.vars` do cloud para o `.dev.vars` deste projeto. Sem isso, o ambiente local funciona com o login de teste.
 
-## 4. Segredos do Worker (depois do primeiro deploy aprovado)
+## 4. Segredos do login (no GitHub, nunca no painel da Cloudflare)
 
-No painel, **Workers & Pages → fog-of-war-3d → Settings → Variables and Secrets**, todos do tipo **Secret**:
+O Worker é publicado pelo Wrangler, que sobrescreve a cada deploy o que for cadastrado à mão no painel da Cloudflare. Por isso os segredos do login ficam **só no GitHub**, e o CI os reenvia ao Worker em todo deploy (passo "Segredos do Worker").
+
+Em `Tatarana/fog-of-war-3d`, **Settings → Environments → production → Environment secrets**:
 
 - `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`: os do cliente **prod** do cloud;
 - `ADMIN_EMAILS`: e-mails que podem criar campanhas, separados por vírgula.
 
-`DEV_LOGIN` **nunca** é definido em produção.
+Sem algum deles, o deploy para com uma mensagem dizendo qual falta. Nunca coloque esses valores no `wrangler.jsonc`, que é público. `DEV_LOGIN` **nunca** é definido em produção.
 
 ## 5. Regras
 

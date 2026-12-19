@@ -1,7 +1,7 @@
 # CI: confere formatação, lint, tipos, testes e build a cada push e pull request.
-# Deploy (parte 1e-2): todo push na main (ou "Run workflow" na main) prepara um deploy que FICA PARADO
-# esperando aprovação no environment "production" (Settings → Environments → Required reviewers). Ele fica
-# desligado até a variável de repositório DEPLOY_PRODUCAO = true e os segredos existirem (docs/deploy.md).
+# Deploy: todo push na main (ou "Run workflow" na main) publica em produção, usando o environment
+# "production" (que guarda os segredos). Fica desligado sem a variável de repositório DEPLOY_PRODUCAO = true
+# (docs/deploy.md).
 # Pull requests (inclusive de forks) só rodam "verificar" e nunca recebem segredos.
 name: CI
 
@@ -42,7 +42,7 @@ jobs:
     needs: verificar
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.DEPLOY_PRODUCAO == 'true'
     runs-on: ubuntu-latest
-    # O environment exige aprovação manual antes de qualquer passo (e guarda os segredos da Cloudflare).
+    # O environment guarda os segredos (Cloudflare e login) e pode exigir aprovação manual.
     environment:
       name: production
       url: https://fog-of-war-3d.fog-of-war.workers.dev
@@ -62,5 +62,22 @@ jobs:
       - run: npm ci
       # Migrations sempre antes do código novo (testadas antes no ambiente local).
       - run: npx wrangler d1 migrations apply DB --remote --env production
+      # Segredos do login: moram só no environment "production" do GitHub e são reenviados a cada deploy.
+      # O painel da Cloudflare não é usado para isso (o Wrangler sobrescreveria o que fosse feito lá).
+      - name: Segredos do Worker
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+        run: |
+          node -e '
+            const nomes = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ADMIN_EMAILS"];
+            const faltando = nomes.filter((n) => !process.env[n]);
+            if (faltando.length) {
+              console.error("Faltam segredos no environment production do GitHub: " + faltando.join(", "));
+              process.exit(1);
+            }
+            process.stdout.write(JSON.stringify(Object.fromEntries(nomes.map((n) => [n, process.env[n]]))));
+          ' | npx wrangler secret bulk --env production
       - run: npm run build
       - run: npx wrangler deploy
