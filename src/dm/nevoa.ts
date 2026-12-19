@@ -402,9 +402,10 @@ if (uLigada > 0.5) {
   float vis = texture2D(uVisao, uvNevoa).a * dentro;
   float esc = texture2D(uEscuridao, uvNevoa).a * uEscuridaoAtiva;
   if (uModo < 0.5) {
-    // Mestre: vê tudo; o que os jogadores não veem fica escurecido e azulado.
-    float k = (1.0 - 0.55 * cob) * (1.0 - 0.45 * esc * (1.0 - cob));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb * k, vec3(0.06, 0.08, 0.2), 0.22 * cob);
+    // Mestre: vê tudo; o que os jogadores não veem fica um pouco escurecido e azulado, mas legível (num mapa
+    // novo, tudo está coberto e o mestre precisa enxergar a imagem para trabalhar).
+    float k = (1.0 - 0.3 * cob) * (1.0 - 0.45 * esc * (1.0 - cob));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb * k, vec3(0.06, 0.08, 0.2), 0.12 * cob);
   } else {
     // Jogadores: coberto some; lembrado (fora da visão de agora) fica esmaecido.
     float k = (1.0 - cob) * (1.0 - esc) * (1.0 - 0.45 * (1.0 - vis) * (1.0 - esc));
