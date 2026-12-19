@@ -72,6 +72,7 @@ export class Mesa3D {
   private piso: THREE.Mesh | null = null;
   private textura: THREE.Texture | null = null;
   private grid: THREE.LineSegments | null = null;
+  private leitura: THREE.Mesh | null = null;
   private readonly guias = new THREE.Group();
   readonly paredes = new CamadaDeParedes();
   readonly miniaturas = new CamadaDeMiniaturas();
@@ -218,7 +219,36 @@ export class Mesa3D {
     this.pedirDesenho();
   }
 
-  /** Retângulo de prévia do alinhamento (do primeiro clique até o cursor) e marcas dos cliques. */
+  /**
+   * Camada da leitura da imagem (etapa 2): uma imagem semitransparente deitada sobre o piso, cobrindo o
+   * retângulo `r` em quadrados. `null` tira a camada.
+   */
+  mostrarLeitura(imagem: HTMLCanvasElement | null, r: Retangulo | null): void {
+    if (this.leitura) {
+      this.cena.remove(this.leitura);
+      this.leitura.geometry.dispose();
+      const mat = this.leitura.material as THREE.MeshBasicMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+      this.leitura = null;
+    }
+    if (imagem && r) {
+      const t = new THREE.CanvasTexture(imagem);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.magFilter = THREE.NearestFilter;
+      t.minFilter = THREE.LinearFilter;
+      t.generateMipmaps = false;
+      const geo = new THREE.PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
+      this.leitura = new THREE.Mesh(geo, mat);
+      this.leitura.position.set((r.x0 + r.x1) / 2, 0.005, (r.y0 + r.y1) / 2);
+      this.leitura.renderOrder = 1;
+      this.cena.add(this.leitura);
+    }
+    this.pedirDesenho();
+  }
+
   /** Retângulo de prévia do alinhamento (do primeiro clique até o cursor) e marcas dos cliques. */
   mostrarPrevia(a: XY | null, b: XY | null): void {
     const marcas = [a, b].filter((p): p is XY => !!p).map((p) => ({ p }));

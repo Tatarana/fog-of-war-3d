@@ -22,6 +22,7 @@ import type { ModoCorte } from './corte';
 import { Editor, type Ferramenta } from './editor';
 import { desenharMapaDeExemplo } from './exemplo';
 import { detectarGridNoCanvas } from './leitura';
+import { PainelDeLeitura } from './painel-leitura';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { Mesa3D } from './mesa3d';
 import { Nevoa } from './nevoa';
@@ -218,6 +219,14 @@ function status(texto: string): void {
   $('status').textContent = texto;
 }
 
+const leitura = new PainelDeLeitura({
+  mesa,
+  mapa: () => mapa,
+  imagem: () => imagem,
+  status,
+  mudou: () => atualizarInterface(),
+});
+
 // ---------- Abrir mapa ----------
 
 /** Mostra um mapa na mesa: camadas de névoa (salvas ou novas), cena 3D, TV e salvamento. */
@@ -243,6 +252,7 @@ async function exibirMapa(
   nevoa.recompor(m);
   historico.limpar();
   cancelarAlinhamento();
+  leitura.reiniciar();
   editor.cancelar();
   editor.limparSelecao();
   document.body.classList.add('com-mapa');
@@ -518,6 +528,7 @@ function aplicarAlinhamento(al: Alinhamento): void {
   historico.registrar(mapa);
   mapa = realinhar(mapa, al);
   mostrarMapa(mapa);
+  leitura.aoRealinhar();
   salvamento.agendar();
   atualizarInterface();
 }
@@ -525,6 +536,7 @@ function aplicarAlinhamento(al: Alinhamento): void {
 function iniciarAlinhamento(): void {
   if (!mapa) return;
   editor.cancelar();
+  leitura.pararDeMarcar();
   $<HTMLDetailsElement>('painel-grid').open = true;
   cantos = [];
   document.body.classList.add('alinhando');
@@ -595,6 +607,23 @@ function detectarGridAutomatico(prefixo: string): boolean {
   return true;
 }
 
+// ---------- Leitura da imagem ----------
+
+for (const [id, classe] of [
+  ['marcar-piso', 'piso'],
+  ['marcar-parede', 'parede'],
+] as const)
+  $(id).addEventListener('click', () => {
+    if (!mapa?.piso) return;
+    if (cantos) cancelarAlinhamento();
+    editor.cancelar();
+    leitura.alternarMarcacao(classe);
+  });
+$('limpar-leitura').addEventListener('click', () => leitura.limpar());
+$<HTMLInputElement>('mostrar-leitura').addEventListener('change', (e) =>
+  leitura.definirVisivel((e.target as HTMLInputElement).checked),
+);
+
 $('detectar-grid').addEventListener('click', () => {
   if (cantos) cancelarAlinhamento();
   if (!detectarGridAutomatico(''))
@@ -662,6 +691,7 @@ const botoesFerramenta = [...document.querySelectorAll<HTMLButtonElement>('[data
 for (const b of botoesFerramenta)
   b.addEventListener('click', () => {
     if (cantos) cancelarAlinhamento();
+    leitura.pararDeMarcar();
     editor.escolher(b.dataset.ferramenta as Ferramenta);
   });
 const ima = $<HTMLInputElement>('ima');
@@ -760,7 +790,10 @@ tela.addEventListener('pointerdown', (e) => {
   if (ponteiros.size === 1) {
     inicioDoGesto = { x: e.clientX, y: e.clientY, moveu: false };
     arrastoDoEditor =
-      !cantos && e.button === 0 && editor.pressionar(e.clientX, e.clientY, e.shiftKey);
+      !cantos &&
+      !leitura.marcando &&
+      e.button === 0 &&
+      editor.pressionar(e.clientX, e.clientY, e.shiftKey);
   }
   if (ponteiros.size === 2) {
     const [p, q] = [...ponteiros.values()];
@@ -776,7 +809,7 @@ tela.addEventListener('pointermove', (e) => {
     if (p) mesa.mostrarPrevia(cantos[0], p);
   }
   if (!anterior) {
-    if (!cantos) editor.pairar(e.clientX, e.clientY);
+    if (!cantos && !leitura.marcando) editor.pairar(e.clientX, e.clientY);
     return;
   }
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -819,8 +852,11 @@ function soltarPonteiro(e: PointerEvent): void {
       if (cantos) {
         const p = mesa.pontoNoChao(e.clientX, e.clientY);
         if (p) marcarCanto(p);
+      } else if (leitura.marcando) {
+        const p = mesa.pontoNoChao(e.clientX, e.clientY);
+        if (p) leitura.marcar(p);
       } else editor.clicar(e.clientX, e.clientY);
-    } else if (parado && e.button === 2 && !cantos) editor.cliqueDireito();
+    } else if (parado && e.button === 2 && !cantos && !leitura.marcando) editor.cliqueDireito();
   }
   if (ponteiros.size < 2) distanciaDaPinca = 0;
 }
@@ -828,7 +864,7 @@ tela.addEventListener('pointerup', soltarPonteiro);
 tela.addEventListener('pointercancel', soltarPonteiro);
 tela.addEventListener('contextmenu', (e) => e.preventDefault());
 tela.addEventListener('dblclick', (e) => {
-  if (mapa && !cantos) editor.duploClique(e.clientX, e.clientY);
+  if (mapa && !cantos && !leitura.marcando) editor.duploClique(e.clientX, e.clientY);
 });
 tela.addEventListener('pointerleave', () => editor.sair());
 tela.addEventListener(
@@ -887,6 +923,9 @@ window.addEventListener('keydown', (e) => {
   } else if (tecla === 'escape' && cantos) {
     cancelarAlinhamento();
     status('Alinhamento cancelado.');
+  } else if (tecla === 'escape' && leitura.marcando) {
+    leitura.pararDeMarcar();
+    status('Marcação da leitura encerrada.');
   } else return;
   e.preventDefault();
   atualizarInterface();
@@ -908,6 +947,9 @@ function atualizarInterface(): void {
   vistaIso.setAttribute('aria-pressed', String(mesa.vista === 'isometrica'));
   vistaCima.setAttribute('aria-pressed', String(mesa.vista === 'cima'));
   $('alinhar').setAttribute('aria-pressed', String(!!cantos));
+  $('marcar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'piso'));
+  $('marcar-parede').setAttribute('aria-pressed', String(leitura.marcando === 'parede'));
+  document.body.classList.toggle('marcando-leitura', !!leitura.marcando);
   mostrarGrid.checked = mesa.gridVisivel;
   document.body.dataset.ferramenta = cantos ? 'alinhar' : editor.ferramenta;
   for (const b of botoesFerramenta)

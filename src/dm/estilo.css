@@ -165,6 +165,7 @@ body:not(.com-mapa) [data-precisa-mapa] {
 }
 
 body.alinhando .mesa,
+body.marcando-leitura .mesa,
 body[data-ferramenta='parede'] .mesa,
 body[data-ferramenta='sala'] .mesa,
 body[data-ferramenta='porta'] .mesa {

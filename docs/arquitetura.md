@@ -213,7 +213,7 @@ O mestre ajusta e cria na vista de cima e confere o resultado em 3D a qualquer m
 Roda no navegador do mestre, sem serviço externo. A imagem não sai do PC.
 
 1. **Grid:** acha o espaçamento pelas linhas que se repetem; o mestre confirma ou ajusta. Feito na 2a: perfis de variação de brilho por coluna e por linha, comprimidos por logaritmo (para as linhas finas não sumirem perto das paredes grossas) e sem o padrão de 8 px dos blocos JPEG; a autocorrelação acha o lado, e a soma dos harmônicos de Fourier o refina e dá a origem com fração de pixel.
-2. **Piso e parede:** o mestre clica num trecho de piso e num de parede, como exemplo. O computador separa a imagem nessas duas classes pela cor e pela textura.
+2. **Piso e parede:** o mestre clica num trecho de piso e num de parede, como exemplo. O computador separa a imagem nessas duas classes pela cor e pela textura. Feito na 2b: a imagem é lida em células de 1/4 de quadrado, já alinhadas ao grid; cada clique vira um modelo (média e variância da cor e da textura), cada célula fica com o modelo mais parecido, e pontos isolados são limpos sem comer os cantos das salas.
 3. **Paredes:** a borda do piso vira paredes, simplificadas e encaixadas no grid. Curvas viram trechos retos curtos.
 4. **Portas:** aberturas estreitas na parede e desenhos típicos de porta viram sugestões de baixa confiança, sempre para revisar.
 

@@ -3,8 +3,15 @@
  * faixas e passa para as funções puras de `src/motor/leitura`.
  */
 import {
+  CELULAS_POR_QUADRADO,
   CONFIANCA_MINIMA,
+  RAIO_DO_EXEMPLO,
   acumularFaixa,
+  celulasDeRGBA,
+  limitesDaImagem,
+  type Celulas,
+  type ExemploDeLeitura,
+  type ImagemPiso,
   detectarGridPelosPerfis,
   escalarAlinhamento,
   novosPerfis,
@@ -44,4 +51,80 @@ export function detectarGridNoCanvas(
     confianca: achado.confianca,
     confiavel: achado.confianca >= CONFIANCA_MINIMA,
   };
+}
+
+/** Pixels de cada célula na cópia da imagem lida para a separação de piso e parede. */
+const PX_POR_CELULA = 4;
+
+/** Lê as células da imagem do mapa, na grade alinhada ao grid. */
+export function celulasDoMapa(canvas: HTMLCanvasElement, piso: ImagemPiso): Celulas | null {
+  const lim = limitesDaImagem(piso);
+  const x0 = Math.floor(lim.x0);
+  const y0 = Math.floor(lim.y0);
+  const colunas = (Math.ceil(lim.x1) - x0) * CELULAS_POR_QUADRADO;
+  const linhas = (Math.ceil(lim.y1) - y0) * CELULAS_POR_QUADRADO;
+  if (colunas <= 0 || linhas <= 0) return null;
+  const copia = document.createElement('canvas');
+  copia.width = colunas * PX_POR_CELULA;
+  copia.height = linhas * PX_POR_CELULA;
+  const ctx = copia.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  // O canvas exibido pode ser menor que a imagem original (limite da placa de vídeo).
+  const escala = canvas.width / piso.larguraPx;
+  const al = piso.alinhamento;
+  const lado = al.pxPorQuadrado * escala;
+  ctx.imageSmoothingQuality = 'high';
+  // Pixel p do canvas cai no quadrado (p − origem) / lado; na cópia, em (quadrado − x0) × células × px.
+  // Partes da grade fora da imagem ficam transparentes e não são lidas.
+  const k = (PX_POR_CELULA * CELULAS_POR_QUADRADO) / lado;
+  ctx.drawImage(
+    canvas,
+    (-al.origemX * escala - x0 * lado) * k,
+    (-al.origemY * escala - y0 * lado) * k,
+    canvas.width * k,
+    canvas.height * k,
+  );
+  const dados = ctx.getImageData(0, 0, copia.width, copia.height).data;
+  return celulasDeRGBA(dados, colunas, linhas, PX_POR_CELULA, x0, y0);
+}
+
+/** Cores da camada de leitura. */
+const COR_PISO = 'rgba(90, 220, 120, 0.38)';
+const COR_RESTO = 'rgba(230, 70, 60, 0.28)';
+
+/**
+ * Imagem da camada de leitura: piso em verde, o resto em vermelho, e os exemplos clicados como círculos.
+ * Sem máscara, mostra só os exemplos.
+ */
+export function desenharLeitura(
+  c: Celulas,
+  mascara: Uint8Array | null,
+  exemplos: readonly ExemploDeLeitura[],
+): HTMLCanvasElement {
+  const px = 4;
+  const canvas = document.createElement('canvas');
+  canvas.width = c.colunas * px;
+  canvas.height = c.linhas * px;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  if (mascara)
+    for (let y = 0; y < c.linhas; y++)
+      for (let x = 0; x < c.colunas; x++) {
+        const i = y * c.colunas + x;
+        if (!c.dentro[i]) continue;
+        ctx.fillStyle = mascara[i] ? COR_PISO : COR_RESTO;
+        ctx.fillRect(x * px, y * px, px, px);
+      }
+  const escala = CELULAS_POR_QUADRADO * px;
+  for (const e of exemplos) {
+    ctx.beginPath();
+    ctx.arc((e.x - c.x0) * escala, (e.y - c.y0) * escala, RAIO_DO_EXEMPLO * escala, 0, 2 * Math.PI);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#000';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = e.classe === 'piso' ? '#5cff86' : '#ff6a5c';
+    ctx.stroke();
+  }
+  return canvas;
 }
