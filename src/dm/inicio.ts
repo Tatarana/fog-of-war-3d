@@ -11,6 +11,7 @@ export interface AcoesDoInicio {
   abrir(campanhaId: string, mapaId: string): Promise<void>;
   novoDeImagem(campanhaId: string): void;
   novoExemplo(campanhaId: string): void;
+  novoEmBranco(campanhaId: string): void;
 }
 
 interface ItemDeMapa {
@@ -237,7 +238,13 @@ export class TelaInicial {
       lista.append(el('li', {}, abrir, info, apagar));
     }
     if (!ordenados.length)
-      filhos.push(el('p', { className: 'dica' }, 'Nenhum mapa ainda. Comece por uma imagem.'));
+      filhos.push(
+        el(
+          'p',
+          { className: 'dica' },
+          'Nenhum mapa ainda. Comece por uma imagem ou por um mapa em branco.',
+        ),
+      );
     filhos.push(lista);
     const novo = el(
       'button',
@@ -247,8 +254,10 @@ export class TelaInicial {
     novo.addEventListener('click', () => this.acoes.novoDeImagem(c.id));
     const exemplo = el('button', { type: 'button' }, 'Mapa de exemplo');
     exemplo.addEventListener('click', () => this.acoes.novoExemplo(c.id));
+    const branco = el('button', { type: 'button' }, 'Mapa em branco');
+    branco.addEventListener('click', () => this.acoes.novoEmBranco(c.id));
     filhos.push(
-      el('div', { className: 'acoes' }, novo, exemplo),
+      el('div', { className: 'acoes' }, novo, branco, exemplo),
       el('p', { className: 'dica' }, 'Também dá para arrastar uma imagem para esta janela.'),
     );
     this.desenhar(...filhos);

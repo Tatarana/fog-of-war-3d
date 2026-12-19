@@ -3,7 +3,7 @@
  * lisas. O acabamento estilizado vem na etapa 3, com os temas.
  */
 import * as THREE from 'three';
-import type { Mapa, Parede, Porta, XY } from '../motor';
+import { temaDoMapa, type Mapa, type Parede, type Porta, type XY } from '../motor';
 import { ALTURA_REBAIXADA, escondeFoco, naFrente, type ModoCorte } from './corte';
 import { aplicarNevoa, type UniformsNevoa } from './nevoa';
 
@@ -99,6 +99,10 @@ export class CamadaDeParedes {
   /** Remonta todas as paredes e portas. O mapa tem no máximo centenas delas: refazer tudo é barato. */
   montar(mapa: Mapa, selecao: Destaque, sobre: Destaque, comoJogadores = false): void {
     this.grupo.clear();
+    // Cor das paredes pelo tema do mapa (etapa 3b).
+    const cor = temaDoMapa(mapa.tema).corParede;
+    this.materiais.parede.color.setHex(cor);
+    this.materiais.fantasma.color.setHex(cor);
     this.pecas = [];
     const marca = (tipo: 'parede' | 'porta', id: string): THREE.Material | null => {
       if (selecao?.tipo === tipo && selecao.id === id) return this.materiais.selecionado;

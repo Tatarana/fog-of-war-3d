@@ -19,6 +19,7 @@ import {
   pontasDoElemento,
   segmentosDaSequencia,
   segmentosDoRetangulo,
+  pintarRetangulo,
   trocarPortaPorParede,
   vaoDaPorta,
   adicionarMiniatura,
@@ -361,7 +362,12 @@ export class Editor {
       this.ctx.status('A sala precisa ter largura e comprimento. Tente de novo.');
       return;
     }
-    this.ctx.alterar(adicionarParedes(mapa, segs), 'Sala criada.');
+    // Mapa em branco: a sala também vira piso.
+    const comParedes = adicionarParedes(mapa, segs);
+    this.ctx.alterar(
+      mapa.piso ? comParedes : pintarRetangulo(comParedes, a, ponto, true),
+      'Sala criada.',
+    );
   }
 
   private clicarPorta(mapa: Mapa, p: XY, cx: number, cy: number): void {

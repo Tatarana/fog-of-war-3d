@@ -151,6 +151,11 @@ export interface Mapa {
   altura: number;
   tema: string;
   piso: ImagemPiso | null;
+  /**
+   * Mapa sem imagem (etapa 3a): quadrados que são chão, um bit por quadrado em base64 (ver
+   * `piso-desenhado.ts`). Ausente nos mapas feitos de imagem.
+   */
+  pisoDesenhado?: string;
   paredes: Parede[];
   portas: Porta[];
   pecas: Peca[];

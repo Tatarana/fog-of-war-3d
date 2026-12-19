@@ -253,6 +253,57 @@
             <dd id="dado-tamanho">—</dd>
           </dl>
         </details>
+        <details id="painel-piso">
+          <summary>Piso e tema</summary>
+          <label class="linha">
+            <span>Tema</span>
+            <select id="tema"></select>
+          </label>
+          <div class="so-em-branco">
+            <p class="dica">
+              Mapa em branco: pinte o chão com o pincel ou crie salas com a ferramenta
+              <b>Sala</b>. Depois, <b>Levantar paredes</b> contorna o piso.
+            </p>
+            <div class="acoes-painel">
+              <button id="pintar-piso-desenhado" type="button" aria-pressed="false">
+                Pintar piso
+              </button>
+              <button id="apagar-piso-desenhado" type="button" aria-pressed="false">
+                Apagar piso
+              </button>
+            </div>
+            <div class="acoes-painel">
+              <button id="levantar-paredes" type="button" class="principal">
+                Levantar paredes
+              </button>
+            </div>
+            <div class="linha">
+              <label for="largura-mapa">Tamanho (quadrados)</label>
+              <div class="par">
+                <input
+                  id="largura-mapa"
+                  type="number"
+                  min="1"
+                  max="200"
+                  step="1"
+                  aria-label="Largura"
+                />
+                <span>×</span>
+                <input
+                  id="altura-mapa"
+                  type="number"
+                  min="1"
+                  max="200"
+                  step="1"
+                  aria-label="Altura"
+                />
+              </div>
+            </div>
+            <div class="acoes-painel">
+              <button id="aplicar-tamanho" type="button">Mudar o tamanho</button>
+            </div>
+          </div>
+        </details>
         <details id="painel-leitura">
           <summary>Leitura da imagem</summary>
           <p class="dica">

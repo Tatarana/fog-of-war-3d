@@ -40,7 +40,7 @@ function mapaDaTela(c: CenaJogadores): Mapa {
     nome: '',
     largura: 0,
     altura: 0,
-    tema: 'masmorra',
+    tema: c.tema ?? 'masmorra',
     piso: piso
       ? {
           chave: 'tela',

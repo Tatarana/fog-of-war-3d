@@ -301,10 +301,15 @@ export class Nevoa {
     };
 
     let blob: Blob | null = null;
-    if (piso && mapa.piso) {
-      const al = mapa.piso.alinhamento;
+    // Mapa em branco (etapa 3a): o piso desenhado cobre o mapa inteiro, a partir do quadrado (0, 0).
+    const ref = mapa.piso ?? {
+      alinhamento: { pxPorQuadrado: piso ? piso.width / mapa.largura : 1, origemX: 0, origemY: 0 },
+      larguraPx: piso?.width ?? 1,
+    };
+    if (piso) {
+      const al = ref.alinhamento;
       // O canvas do piso pode estar reduzido em relação à imagem original.
-      const s = piso.width / mapa.piso.larguraPx;
+      const s = piso.width / ref.larguraPx;
       const [px0, py0] = quadradoParaPx(al, area.x0, area.y0);
       const [px1, py1] = quadradoParaPx(al, area.x1, area.y1);
       const pxPorQuadrado = Math.min(64, al.pxPorQuadrado * s);

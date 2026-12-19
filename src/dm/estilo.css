@@ -510,3 +510,11 @@ a.botao.principal {
 .campo-nome input.texto {
   width: 150px;
 }
+
+/* Mapa em branco (etapa 3a): mostra o que só vale sem imagem e esconde o que só vale com imagem. */
+body:not(.mapa-em-branco) .so-em-branco,
+body.mapa-em-branco #painel-grid,
+body.mapa-em-branco #painel-leitura,
+body.mapa-em-branco #alinhar {
+  display: none;
+}

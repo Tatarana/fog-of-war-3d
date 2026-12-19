@@ -192,6 +192,17 @@ A etapa 2 também vai em partes, cada uma testável no navegador:
 | 2c    | Ver as paredes sugeridas pela borda do piso, encaixadas no grid                                                    |
 | 2d    | Revisar as sugestões (aceitar ou descartar, uma por uma ou em grupo), portas sugeridas e pincel de piso. **Feita** |
 
+A etapa 3 também vai em partes:
+
+| Parte | O que dá para testar                                                                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 3a    | Criar um mapa em branco, pintar o piso (pincel ou ferramenta Sala), levantar as paredes pela borda e mudar o tamanho. **Feita**      |
+| 3b    | Trocar o tema (masmorra, taverna, caverna): muda o piso desenhado e a cor das paredes, sem refazer o mapa; a TV acompanha. **Feita** |
+| 3c    | Colocar, girar e escalar peças (móveis e objetos) do catálogo                                                                        |
+| 3d    | Tochas e luzes com sombra em 3D                                                                                                      |
+
+No mapa em branco, o piso fica no próprio mapa como um mapa de bits (um bit por quadrado, `pisoDesenhado`) e vira, na hora, uma imagem no estilo do tema. Assim a mesa, a névoa, o salvamento e a TV tratam o mapa em branco como um mapa de imagem.
+
 ### Ferramentas do mestre
 
 O mestre ajusta e cria na vista de cima e confere o resultado em 3D a qualquer momento.

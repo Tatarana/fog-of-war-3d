@@ -66,6 +66,8 @@ export interface CenaJogadores {
   luzes: LuzVista[];
   escuridaoAtiva: boolean;
   corte: 'rebaixadas' | 'transparentes';
+  /** Tema do mapa (aparência das paredes). Não é segredo. */
+  tema?: string;
 }
 
 /** Máscaras recortadas na área descoberta, um byte por pixel (alfa: 255 = coberto/escuro). */

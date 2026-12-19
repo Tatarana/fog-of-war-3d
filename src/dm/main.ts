@@ -10,6 +10,12 @@ import {
   alinhamentoPorCantos,
   criarMapa,
   escondidaDosJogadores,
+  LADO_MAXIMO_EM_BRANCO,
+  TEMAS,
+  contarPiso,
+  levantarParedes,
+  pintarDisco,
+  redimensionarEmBranco,
   montarMasmorraDeExemplo,
   novoId,
   quadradoParaPx,
@@ -23,6 +29,7 @@ import { Editor, type Ferramenta } from './editor';
 import { desenharMapaDeExemplo } from './exemplo';
 import { detectarGridNoCanvas } from './leitura';
 import { PainelDeLeitura } from './painel-leitura';
+import { desenharPisoDoTema } from './temas';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { Mesa3D } from './mesa3d';
 import { Nevoa } from './nevoa';
@@ -63,8 +70,20 @@ function atualizarMiniaturas(m: Mapa | null = mapa): void {
   mesa.definirMiniaturas({ selecionada: miniSelecionada, sobre: miniSobre, escondidas });
 }
 
+/** Assinatura do piso desenhado de um mapa em branco: muda quando é preciso redesenhar a imagem do piso. */
+let assinaturaDoPiso = '';
+const assinar = (m: Mapa): string => `${m.tema}|${m.largura}x${m.altura}|${m.pisoDesenhado ?? ''}`;
+
 /** Mostra um estado do mapa: recompõe a névoa e remonta a cena. */
 function mostrarMapa(m: Mapa): void {
+  // Mapa em branco: piso, tema ou tamanho mudaram, então a imagem do piso é redesenhada.
+  if (!m.piso && assinar(m) !== assinaturaDoPiso) {
+    const mudouTamanho = !assinaturaDoPiso.includes(`|${m.largura}x${m.altura}|`);
+    assinaturaDoPiso = assinar(m);
+    imagem = desenharPisoDoTema(m);
+    if (mudouTamanho) nevoa.iniciar(m);
+    mesa.definirMapa(m, imagem);
+  }
   nevoa.sincronizar(m);
   nevoa.recompor(m);
   mesa.atualizarMapa(m);
@@ -246,7 +265,8 @@ async function exibirMapa(
     comoJogadores.dispatchEvent(new Event('change'));
   }
   mapa = m;
-  imagem = canvas;
+  imagem = m.piso ? canvas : desenharPisoDoTema(m);
+  assinaturaDoPiso = m.piso ? '' : assinar(m);
   imagemOriginal = original;
   nevoa.iniciar(m);
   if (camadas) await nevoa.carregar(camadas.nevoa, camadas.memoria);
@@ -256,7 +276,9 @@ async function exibirMapa(
   leitura.reiniciar();
   editor.cancelar();
   editor.limparSelecao();
+  pincelDePiso = null;
   document.body.classList.add('com-mapa');
+  document.body.classList.toggle('mapa-em-branco', !m.piso);
   painel.hidden = false;
   atualizarMargem();
   mesa.definirMapa(m, imagem);
@@ -361,6 +383,31 @@ async function abrirExemplo(): Promise<void> {
     original.height,
     blob,
     montarMasmorraDeExemplo,
+  );
+}
+
+/** Mapa do zero (etapa 3a): sem imagem; o mestre pinta o piso e levanta as paredes. */
+async function abrirEmBranco(): Promise<void> {
+  const c = campanhaAtual();
+  if (!c) {
+    status('Escolha uma campanha antes de criar um mapa.');
+    return;
+  }
+  const quando = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  const m: Mapa = {
+    ...criarMapa(`Mapa em branco ${quando}`),
+    largura: 30,
+    altura: 20,
+    pisoDesenhado: '',
+  };
+  await exibirMapa(m, null, null, null);
+  mesa.definirVista('cima');
+  mesa.enquadrar(false);
+  $<HTMLDetailsElement>('painel-piso').open = true;
+  salvamento.iniciar(c, m.id, 0, true);
+  atualizarInterface();
+  status(
+    `“${m.nome}” criado. Pinte o piso com o pincel ou crie salas com a ferramenta Sala; depois, Levantar paredes.`,
   );
 }
 
@@ -471,6 +518,7 @@ const inicio = new TelaInicial($('inicio-conteudo'), {
   abrir: abrirSalvo,
   novoDeImagem: () => arquivo.click(),
   novoExemplo: () => void abrirExemplo(),
+  novoEmBranco: () => void abrirEmBranco(),
 });
 
 // ---------- Salvamento ----------
@@ -619,6 +667,97 @@ function detectarGridAutomatico(prefixo: string): boolean {
   return true;
 }
 
+// ---------- Piso desenhado e tema (etapa 3) ----------
+
+/** Pincel do piso desenhado (mapa em branco): pinta ou apaga quadrados de chão. */
+let pincelDePiso: 'pintar' | 'apagar' | null = null;
+let arrastoDoPincelDePiso = false;
+const RAIO_DO_PINCEL_DE_PISO = 0.6;
+
+function alternarPincelDePiso(modo: 'pintar' | 'apagar'): void {
+  if (!mapa || mapa.piso) return;
+  if (cantos) cancelarAlinhamento();
+  editor.cancelar();
+  leitura.pararDeMarcar();
+  pincelDePiso = pincelDePiso === modo ? null : modo;
+  if (pincelDePiso)
+    status(
+      pincelDePiso === 'pintar'
+        ? 'Pincel de piso: clique ou arraste para pintar chão. Esc encerra.'
+        : 'Pincel de piso: clique ou arraste para apagar chão. Esc encerra.',
+    );
+  atualizarInterface();
+}
+
+/** Uma pincelada no piso desenhado. O traço inteiro vira um passo só no desfazer. */
+let ultimaPinceladaDePiso: XY | null = null;
+function pincelarPiso(p: XY, comeco: boolean): void {
+  if (!mapa || mapa.piso || !pincelDePiso) return;
+  if (comeco) {
+    historico.registrar(mapa);
+    ultimaPinceladaDePiso = null;
+  }
+  // Os eventos do arrasto chegam espaçados: preenche o caminho desde a última pincelada.
+  const de = ultimaPinceladaDePiso ?? p;
+  const passos = Math.max(1, Math.ceil(Math.hypot(p.x - de.x, p.y - de.y) / 0.25));
+  let m = mapa;
+  for (let i = 1; i <= passos; i++) {
+    const t = i / passos;
+    m = pintarDisco(
+      m,
+      de.x + (p.x - de.x) * t,
+      de.y + (p.y - de.y) * t,
+      RAIO_DO_PINCEL_DE_PISO,
+      pincelDePiso === 'pintar',
+    );
+  }
+  ultimaPinceladaDePiso = p;
+  mapa = m;
+  mostrarMapa(mapa);
+}
+
+for (const [id, modo] of [
+  ['pintar-piso-desenhado', 'pintar'],
+  ['apagar-piso-desenhado', 'apagar'],
+] as const)
+  $(id).addEventListener('click', () => alternarPincelDePiso(modo));
+
+$('levantar-paredes').addEventListener('click', () => {
+  if (!mapa || mapa.piso) return;
+  if (!contarPiso(mapa)) {
+    status('Pinte o piso antes de levantar as paredes.');
+    return;
+  }
+  const novo = levantarParedes(mapa);
+  alterarMapa(
+    novo,
+    'Paredes levantadas pela borda do piso (passagens abertas onde o piso continua). Portas: ferramenta Porta. Ctrl+Z desfaz.',
+  );
+});
+
+$('aplicar-tamanho').addEventListener('click', () => {
+  if (!mapa || mapa.piso) return;
+  const l = Number($<HTMLInputElement>('largura-mapa').value);
+  const a = Number($<HTMLInputElement>('altura-mapa').value);
+  if (!(l >= 1 && a >= 1 && l <= LADO_MAXIMO_EM_BRANCO && a <= LADO_MAXIMO_EM_BRANCO)) {
+    status(`O tamanho vai de 1 a ${LADO_MAXIMO_EM_BRANCO} quadrados.`);
+    return;
+  }
+  alterarMapa(
+    redimensionarEmBranco(mapa, l, a),
+    `Mapa com ${Math.round(l)} × ${Math.round(a)} quadrados.`,
+  );
+  mesa.enquadrar();
+});
+
+const seletorDeTema = $<HTMLSelectElement>('tema');
+for (const t of TEMAS) seletorDeTema.append(new Option(t.nome, t.id));
+seletorDeTema.addEventListener('change', () => {
+  if (!mapa) return;
+  const t = TEMAS.find((x) => x.id === seletorDeTema.value);
+  if (t) alterarMapa({ ...mapa, tema: t.id }, `Tema: ${t.nome}.`);
+});
+
 // ---------- Leitura da imagem ----------
 
 for (const [id, classe] of [
@@ -709,6 +848,7 @@ for (const b of botoesFerramenta)
   b.addEventListener('click', () => {
     if (cantos) cancelarAlinhamento();
     leitura.pararDeMarcar();
+    pincelDePiso = null;
     editor.escolher(b.dataset.ferramenta as Ferramenta);
   });
 const ima = $<HTMLInputElement>('ima');
@@ -808,6 +948,11 @@ tela.addEventListener('pointerdown', (e) => {
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ponteiros.size === 1) {
     inicioDoGesto = { x: e.clientX, y: e.clientY, moveu: false };
+    arrastoDoPincelDePiso = !!pincelDePiso && e.button === 0;
+    if (arrastoDoPincelDePiso) {
+      const p = mesa.pontoNoChao(e.clientX, e.clientY);
+      if (p) pincelarPiso(p, true);
+    }
     arrastoDoPincel = leitura.pincelAtivo && e.button === 0;
     if (arrastoDoPincel) {
       const p = mesa.pontoNoChao(e.clientX, e.clientY);
@@ -816,6 +961,7 @@ tela.addEventListener('pointerdown', (e) => {
     arrastoDoEditor =
       !cantos &&
       !leitura.marcando &&
+      !pincelDePiso &&
       e.button === 0 &&
       editor.pressionar(e.clientX, e.clientY, e.shiftKey);
   }
@@ -833,13 +979,18 @@ tela.addEventListener('pointermove', (e) => {
     if (p) mesa.mostrarPrevia(cantos[0], p);
   }
   if (!anterior) {
-    if (!cantos && !leitura.marcando) editor.pairar(e.clientX, e.clientY);
+    if (!cantos && !leitura.marcando && !pincelDePiso) editor.pairar(e.clientX, e.clientY);
     return;
   }
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (arrastoDoPincel) {
     const p = mesa.pontoNoChao(e.clientX, e.clientY);
     if (p) leitura.marcar(p);
+    return;
+  }
+  if (arrastoDoPincelDePiso) {
+    const p = mesa.pontoNoChao(e.clientX, e.clientY);
+    if (p) pincelarPiso(p, false);
     return;
   }
   if (arrastoDoEditor) {
@@ -874,6 +1025,12 @@ function soltarPonteiro(e: PointerEvent): void {
     document.body.classList.remove('arrastando');
     if (arrastoDoPincel) leitura.soltarPincel();
     arrastoDoPincel = false;
+    if (arrastoDoPincelDePiso) {
+      arrastoDoPincelDePiso = false;
+      salvamento.agendar();
+      atualizarInterface();
+      return;
+    }
     if (arrastoDoEditor) {
       arrastoDoEditor = false;
       editor.soltar();
@@ -960,6 +1117,9 @@ window.addEventListener('keydown', (e) => {
   } else if (tecla === 'escape' && cantos) {
     cancelarAlinhamento();
     status('Alinhamento cancelado.');
+  } else if (tecla === 'escape' && pincelDePiso) {
+    pincelDePiso = null;
+    status('Pincel de piso encerrado.');
   } else if (tecla === 'escape' && leitura.marcando) {
     leitura.pararDeMarcar();
     status('Marcação da leitura encerrada.');
@@ -986,7 +1146,18 @@ function atualizarInterface(): void {
   $('alinhar').setAttribute('aria-pressed', String(!!cantos));
   $('marcar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'piso'));
   $('marcar-parede').setAttribute('aria-pressed', String(leitura.marcando === 'parede'));
-  document.body.classList.toggle('marcando-leitura', !!leitura.marcando);
+  document.body.classList.toggle('marcando-leitura', !!leitura.marcando || !!pincelDePiso);
+  $('pintar-piso-desenhado').setAttribute('aria-pressed', String(pincelDePiso === 'pintar'));
+  $('apagar-piso-desenhado').setAttribute('aria-pressed', String(pincelDePiso === 'apagar'));
+  if (mapa) {
+    seletorDeTema.value = mapa.tema;
+    if (!mapa.piso) {
+      if (document.activeElement !== $('largura-mapa'))
+        $<HTMLInputElement>('largura-mapa').value = String(mapa.largura);
+      if (document.activeElement !== $('altura-mapa'))
+        $<HTMLInputElement>('altura-mapa').value = String(mapa.altura);
+    }
+  }
   $('pintar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'pintar'));
   $('apagar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'apagar'));
   $<HTMLButtonElement>('aceitar-paredes').disabled = !leitura.temSugestoes;
@@ -995,7 +1166,10 @@ function atualizarInterface(): void {
   mostrarGrid.checked = mesa.gridVisivel;
   document.body.dataset.ferramenta = cantos ? 'alinhar' : editor.ferramenta;
   for (const b of botoesFerramenta)
-    b.setAttribute('aria-pressed', String(!cantos && b.dataset.ferramenta === editor.ferramenta));
+    b.setAttribute(
+      'aria-pressed',
+      String(!cantos && !pincelDePiso && b.dataset.ferramenta === editor.ferramenta),
+    );
   ima.checked = editor.imaNoGrid;
   $<HTMLButtonElement>('desfazer').disabled = !historico.podeDesfazer;
   $<HTMLButtonElement>('refazer').disabled = !historico.podeRefazer;
@@ -1007,9 +1181,9 @@ function atualizarInterface(): void {
     $<HTMLInputElement>('origem-x').value = arred(al.origemX);
     $<HTMLInputElement>('origem-y').value = arred(al.origemY);
     $('dado-imagem').textContent = `${piso.larguraPx} × ${piso.alturaPx} px`;
-    if (document.activeElement !== nomeMapa) nomeMapa.value = mapa.nome;
     $('dado-tamanho').textContent = `${mapa.largura} × ${mapa.altura} quadrados`;
   }
+  if (mapa && document.activeElement !== nomeMapa) nomeMapa.value = mapa.nome;
   mesa.aoMudarCamera?.();
   editor.atualizar();
 }

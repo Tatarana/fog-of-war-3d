@@ -139,7 +139,15 @@ export function filtrarParaJogadores(e: EntradaDoFiltro): CenaJogadores {
     id: idOpaco(sal, 't', t.a[0], t.a[1], t.b[0], t.b[1]),
   }));
 
-  return { paredes, portas, miniaturas, luzes, escuridaoAtiva: e.escuridaoAtiva, corte: e.corte };
+  return {
+    paredes,
+    portas,
+    miniaturas,
+    luzes,
+    escuridaoAtiva: e.escuridaoAtiva,
+    corte: e.corte,
+    tema: mapa.tema,
+  };
 }
 
 /** Junta trechos de mesma altura, alinhados e encostados pela ponta. */
