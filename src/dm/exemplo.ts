@@ -1,33 +1,15 @@
 /**
- * Mapa de exemplo, desenhado na hora: permite testar sem ter uma imagem à mão. É fictício e não vem de
- * nenhuma campanha. O grid pintado tem 48 px e começa deslocado, para o alinhamento ter o que corrigir.
+ * Imagem da masmorra de exemplo, desenhada na hora com os dados de `src/motor/exemplo.ts`. É fictícia e
+ * não vem de nenhuma campanha.
  */
 
-export const EXEMPLO_PX_POR_QUADRADO = 48;
-export const EXEMPLO_ORIGEM = { x: 21, y: 14 } as const;
+import { EXEMPLO_ALINHAMENTO, EXEMPLO_AREAS as AREAS, EXEMPLO_PORTAS as PORTAS } from '../motor';
 
-/** Salas e corredores, em quadrados do grid pintado. */
-const AREAS: [x: number, y: number, w: number, h: number][] = [
-  [2, 2, 8, 6],
-  [10, 4, 6, 2],
-  [16, 1, 9, 9],
-  [5, 8, 2, 5],
-  [2, 13, 10, 7],
-  [12, 15, 7, 2],
-  [19, 12, 7, 9],
-  [20, 10, 2, 2],
-];
-
-const PORTAS: [x: number, y: number, vertical: boolean][] = [
-  [10, 4.5, true],
-  [16, 4.5, true],
-  [5.5, 8, false],
-  [5.5, 13, false],
-  [12, 15.5, true],
-  [19, 15.5, true],
-  [20.5, 10, false],
-  [20.5, 12, false],
-];
+export const EXEMPLO_PX_POR_QUADRADO = EXEMPLO_ALINHAMENTO.pxPorQuadrado;
+export const EXEMPLO_ORIGEM = {
+  x: EXEMPLO_ALINHAMENTO.origemX,
+  y: EXEMPLO_ALINHAMENTO.origemY,
+} as const;
 
 /** Gerador pseudoaleatório determinístico (mulberry32): o exemplo sai sempre igual. */
 function aleatorio(semente: number): () => number {

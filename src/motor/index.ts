@@ -9,3 +9,4 @@ export * from './cena';
 export * from './camadas';
 export * from './filtro';
 export * from './desfazer';
+export * from './exemplo';

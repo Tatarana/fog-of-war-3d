@@ -10,6 +10,7 @@ import {
   alinhamentoPorCantos,
   criarMapa,
   escondidaDosJogadores,
+  montarMasmorraDeExemplo,
   novoId,
   quadradoParaPx,
   realinhar,
@@ -266,22 +267,28 @@ async function abrirMapa(
   larguraPx: number,
   alturaPx: number,
   original: Blob,
+  montar?: (m: Mapa) => Mapa,
 ): Promise<void> {
   const c = campanhaAtual();
   if (!c) {
     status('Escolha uma campanha antes de abrir um mapa.');
     return;
   }
-  const m = criarMapa(nome, {
+  const vazio = criarMapa(nome, {
     chave: novoId(),
     larguraPx,
     alturaPx,
     alinhamento: alinhamentoInicial(larguraPx),
   });
+  const m = montar ? montar(vazio) : vazio;
   await exibirMapa(m, canvas, original, null);
+  salvamento.iniciar(c, m.id, 0, true);
+  if (montar) {
+    status(`“${nome}” aberto, com paredes, portas e miniaturas prontas.`);
+    return;
+  }
   // Mapa novo: o primeiro passo é alinhar o grid.
   $<HTMLDetailsElement>('painel-grid').open = true;
-  salvamento.iniciar(c, m.id, 0, true);
   status(`“${nome}” aberto. Agora alinhe o grid com o da imagem.`);
 }
 
@@ -323,7 +330,14 @@ async function abrirExemplo(): Promise<void> {
   }
   // Nome com data e hora, para vários exemplos não ficarem iguais na lista.
   const quando = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-  await abrirMapa(`Mapa de exemplo ${quando}`, canvas, original.width, original.height, blob);
+  await abrirMapa(
+    `Masmorra de exemplo ${quando}`,
+    canvas,
+    original.width,
+    original.height,
+    blob,
+    montarMasmorraDeExemplo,
+  );
 }
 
 /**
