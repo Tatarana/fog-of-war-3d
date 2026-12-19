@@ -301,8 +301,19 @@ async function abrirMapa(
   }
   // Mapa novo: o primeiro passo é alinhar o grid, que a leitura tenta achar sozinha.
   $<HTMLDetailsElement>('painel-grid').open = true;
-  if (!detectarGridAutomatico(`“${nome}” aberto.`))
+  if (!detectarGridAutomatico(`“${nome}” aberto.`)) {
     status(`“${nome}” aberto. Não achei o grid na imagem: alinhe com Alinhar grid.`);
+    return;
+  }
+  // Com o grid achado, a leitura já sugere paredes e portas; o mestre revisa e aceita.
+  if (leitura.lerAutomaticamente()) {
+    $<HTMLDetailsElement>('painel-grid').open = false;
+    $<HTMLDetailsElement>('painel-leitura').open = true;
+    $('painel-leitura').scrollIntoView({ block: 'nearest' });
+    status(
+      `“${nome}” aberto, com grid, paredes e portas sugeridos. Confira as sugestões (amarelo e azul), descarte o que estiver errado com um clique e clique em Aceitar as sugestões.`,
+    );
+  }
 }
 
 async function abrirArquivo(arquivo: File): Promise<void> {

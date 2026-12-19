@@ -11,6 +11,7 @@ import {
   aplicarPortaSugerida,
   classificarPiso,
   distanciaAoSegmento,
+  exemplosAutomaticos,
   gruposDeParedes,
   paredesDaMascara,
   paredesDuvidosas,
@@ -174,6 +175,30 @@ export class PainelDeLeitura {
     this.desenhar();
     this.ctx.status('Exemplos e pinceladas da leitura apagados.');
     this.ctx.mudou();
+  }
+
+  /**
+   * Primeira leitura de uma imagem nova, sem cliques: escolhe exemplos de piso e de parede sozinho e já
+   * sugere paredes e portas. Devolve se conseguiu; se a imagem não se divide bem em dois tons, o mestre marca
+   * os exemplos à mão.
+   */
+  lerAutomaticamente(): boolean {
+    const mapa = this.ctx.mapa();
+    const imagem = this.ctx.imagem();
+    if (!mapa?.piso || !imagem) return false;
+    const c = celulasDoMapa(imagem, mapa.piso);
+    if (!c) return false;
+    const exemplos = exemplosAutomaticos(c);
+    if (!exemplos) return false;
+    const al = mapa.piso.alinhamento;
+    this.exemplosPx = exemplos.map((e) => {
+      const [px, py] = quadradoParaPx(al, e.x, e.y);
+      return { classe: e.classe, px, py };
+    });
+    this.reler();
+    if (!this._mascara) return false;
+    this.sugerir();
+    return this.temSugestoes;
   }
 
   /** Sugere paredes e portas pela borda do piso. */

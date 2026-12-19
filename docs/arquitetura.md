@@ -219,6 +219,8 @@ Roda no navegador do mestre, sem serviço externo. A imagem não sai do PC.
 
 Na revisão (2d), paredes curtas, fora do grid ou de grupos pequenos (um móvel, uma mancha) aparecem em laranja como duvidosas; um clique descarta ou recupera uma sugestão, e Shift+clique vale para o grupo de paredes ligadas. O pincel pinta ou apaga piso onde a separação errou, e as sugestões acompanham na hora.
 
+Ao abrir uma imagem nova, com o grid achado, a leitura já roda sozinha: os exemplos de piso e de parede são escolhidos por Otsu sobre o brilho das células (a classe que domina a borda da imagem é o resto) e as sugestões aparecem para revisar. Se a imagem não se divide bem em dois tons, o mestre marca os exemplos à mão.
+
 A etapa 2 fica pronta de verdade quando, nas imagens reais do mestre, revisar for mais rápido que traçar à mão; até agora ela foi medida só no mapa de exemplo.
 
 O detector atual do `fog-of-war-cloud` só acha linhas escuras retas e serve de base de comparação. Se a leitura não for boa o bastante nas imagens reais, um modelo de IA de visão entra como decisão à parte, porque provavelmente exigiria enviar a imagem para fora.

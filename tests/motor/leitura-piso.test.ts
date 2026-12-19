@@ -4,6 +4,7 @@ import {
   EXEMPLO_AREAS,
   celulasDeRGBA,
   classificarPiso,
+  exemplosAutomaticos,
   limparMascara,
   type ExemploDeLeitura,
 } from '../../src/motor';
@@ -104,6 +105,60 @@ describe('separar piso e parede por exemplo', () => {
     const com = classificarPiso(c, [...base, { classe: 'piso', x: 5, y: 16 }]) as Uint8Array;
     expect(acerto(com)).toBeGreaterThan(0.99);
     expect(acerto(com)).toBeGreaterThan(acerto(sem));
+  });
+
+  it('sem cliques: escolhe exemplos sozinho e acerta a separação', () => {
+    const c = celulasDeRGBA(imagem(), colunas, linhas, PX, 0, 0);
+    const exemplos = exemplosAutomaticos(c);
+    expect(exemplos).not.toBeNull();
+    for (const e of exemplos ?? []) expect(ehPiso(e.x, e.y)).toBe(e.classe === 'piso');
+    const m = classificarPiso(c, exemplos ?? []) as Uint8Array;
+    expect(acerto(m)).toBeGreaterThan(0.99);
+  });
+
+  it('sem cliques: acerta mesmo quando a grade passa da borda da imagem', () => {
+    // Uma célula de margem transparente em volta, como quando a origem do grid não cai no canto da imagem.
+    const w = colunas * PX;
+    const h = linhas * PX;
+    const original = imagem();
+    const larga = new Uint8ClampedArray((w + 2 * PX) * (h + 2 * PX) * 4);
+    for (let y = 0; y < h; y++)
+      larga.set(original.subarray(y * w * 4, (y + 1) * w * 4), ((y + PX) * (w + 2 * PX) + PX) * 4);
+    const c = celulasDeRGBA(
+      larga,
+      colunas + 2,
+      linhas + 2,
+      PX,
+      -1 / CELULAS_POR_QUADRADO,
+      -1 / CELULAS_POR_QUADRADO,
+    );
+    const exemplos = exemplosAutomaticos(c);
+    expect(exemplos).not.toBeNull();
+    for (const e of exemplos ?? []) expect(ehPiso(e.x, e.y)).toBe(e.classe === 'piso');
+  });
+
+  it('sem cliques, um piso de outra cor (tapete) pode ficar de fora: o mestre completa com um clique', () => {
+    const c = celulasDeRGBA(imagem({ tapete: true }), colunas, linhas, PX, 0, 0);
+    const exemplos = exemplosAutomaticos(c) ?? [];
+    const sem = acerto(classificarPiso(c, exemplos) as Uint8Array);
+    const com = acerto(
+      classificarPiso(c, [...exemplos, { classe: 'piso', x: 5, y: 16 }]) as Uint8Array,
+    );
+    expect(sem).toBeGreaterThan(0.95);
+    expect(com).toBeGreaterThan(0.99);
+  });
+
+  it('sem cliques: imagem de um tom só não tem leitura automática', () => {
+    const rgba = new Uint8ClampedArray(colunas * PX * linhas * PX * 4);
+    const r = aleatorio(2);
+    for (let k = 0; k < rgba.length; k += 4) {
+      const v = 120 + r() * 20;
+      rgba[k] = v;
+      rgba[k + 1] = v;
+      rgba[k + 2] = v;
+      rgba[k + 3] = 255;
+    }
+    expect(exemplosAutomaticos(celulasDeRGBA(rgba, colunas, linhas, PX, 0, 0))).toBeNull();
   });
 
   it('células fora da imagem (transparentes) ficam fora do piso', () => {

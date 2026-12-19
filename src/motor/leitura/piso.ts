@@ -215,3 +215,127 @@ export function limparMascara(
   }
   return atual;
 }
+
+/** Limiar de Otsu num histograma de 256 tons: o tom que melhor separa duas classes. */
+function limiarOtsu(hist: ArrayLike<number>): { limiar: number; separacao: number } {
+  let total = 0;
+  let soma = 0;
+  for (let i = 0; i < 256; i++) {
+    total += hist[i] ?? 0;
+    soma += i * (hist[i] ?? 0);
+  }
+  let pesoB = 0;
+  let somaB = 0;
+  let melhor = 0;
+  let limiar = 128;
+  for (let t = 0; t < 256; t++) {
+    pesoB += hist[t] ?? 0;
+    if (!pesoB) continue;
+    const pesoF = total - pesoB;
+    if (!pesoF) break;
+    somaB += t * (hist[t] ?? 0);
+    const mB = somaB / pesoB;
+    const mF = (soma - somaB) / pesoF;
+    const entre = pesoB * pesoF * (mB - mF) ** 2;
+    if (entre > melhor) {
+      melhor = entre;
+      limiar = t;
+    }
+  }
+  // Separação normalizada pela variância total (0 a 1).
+  let varTotal = 0;
+  const media = soma / (total || 1);
+  for (let i = 0; i < 256; i++) varTotal += (hist[i] ?? 0) * (i - media) ** 2;
+  return { limiar, separacao: varTotal > 0 ? melhor / total / varTotal : 0 };
+}
+
+/** Separação mínima entre os dois tons para a leitura automática valer a pena. */
+const SEPARACAO_MINIMA = 0.5;
+
+/**
+ * Exemplos escolhidos sem o mestre, para a primeira leitura de uma imagem: separa as células em claras e
+ * escuras (Otsu); a classe que mais aparece na borda da imagem é o resto (rocha, vazio, papel) e a outra é o
+ * piso. Os exemplos são células no meio de áreas grandes de cada classe, espalhadas pela imagem. Devolve
+ * `null` se a imagem não se divide bem em dois tons; aí o mestre marca os exemplos à mão.
+ */
+export function exemplosAutomaticos(c: Celulas, porClasse = 4): ExemploDeLeitura[] | null {
+  const n = c.colunas * c.linhas;
+  const lum = new Uint8Array(n);
+  const hist = new Float64Array(256);
+  for (let i = 0; i < n; i++) {
+    if (!c.dentro[i]) continue;
+    const l = Math.round(
+      0.299 * (c.cor[i * 3] ?? 0) +
+        0.587 * (c.cor[i * 3 + 1] ?? 0) +
+        0.114 * (c.cor[i * 3 + 2] ?? 0),
+    );
+    lum[i] = l;
+    hist[l] = (hist[l] ?? 0) + 1;
+  }
+  const { limiar, separacao } = limiarOtsu(hist);
+  if (separacao < SEPARACAO_MINIMA) return null;
+  const clara = (i: number): boolean => (lum[i] ?? 0) > limiar;
+  // Quem domina a borda da imagem é o resto.
+  let clarasNaBorda = 0;
+  let borda = 0;
+  // Borda da imagem: células lidas que encostam no lado de fora (a grade pode passar um pouco da imagem).
+  const fora = (x: number, y: number): boolean =>
+    x < 0 || y < 0 || x >= c.colunas || y >= c.linhas || !c.dentro[y * c.colunas + x];
+  for (let y = 0; y < c.linhas; y++)
+    for (let x = 0; x < c.colunas; x++) {
+      const i = y * c.colunas + x;
+      if (!c.dentro[i]) continue;
+      if (!fora(x - 1, y) && !fora(x + 1, y) && !fora(x, y - 1) && !fora(x, y + 1)) continue;
+      borda++;
+      if (clara(i)) clarasNaBorda++;
+    }
+  const pisoEClaro = clarasNaBorda * 2 < borda;
+  const ehPiso = (i: number): boolean => clara(i) === pisoEClaro;
+  // Células no meio de áreas da mesma classe (raio de meio quadrado).
+  const raio = Math.max(1, Math.round(CELULAS_POR_QUADRADO / 2));
+  const candidatos: Record<ClasseDeLeitura, number[]> = { piso: [], parede: [] };
+  for (let y = raio; y < c.linhas - raio; y++)
+    for (let x = raio; x < c.colunas - raio; x++) {
+      const i = y * c.colunas + x;
+      if (!c.dentro[i]) continue;
+      const classe = ehPiso(i);
+      let igual = true;
+      for (let dy = -raio; dy <= raio && igual; dy++)
+        for (let dx = -raio; dx <= raio && igual; dx++) {
+          const j = (y + dy) * c.colunas + x + dx;
+          if (!c.dentro[j] || ehPiso(j) !== classe) igual = false;
+        }
+      if (igual) candidatos[classe ? 'piso' : 'parede'].push(i);
+    }
+  if (!candidatos.piso.length || !candidatos.parede.length) return null;
+  const exemplos: ExemploDeLeitura[] = [];
+  for (const classe of ['piso', 'parede'] as const) {
+    // Espalha os exemplos: cada novo é o candidato mais longe dos já escolhidos.
+    const lista = candidatos[classe];
+    const escolhidos: number[] = [lista[Math.floor(lista.length / 2)] as number];
+    while (escolhidos.length < Math.min(porClasse, lista.length)) {
+      let melhor = -1;
+      let melhorD = -1;
+      for (const i of lista) {
+        const x = i % c.colunas;
+        const y = Math.floor(i / c.colunas);
+        let d = Infinity;
+        for (const j of escolhidos)
+          d = Math.min(d, Math.hypot(x - (j % c.colunas), y - Math.floor(j / c.colunas)));
+        if (d > melhorD) {
+          melhorD = d;
+          melhor = i;
+        }
+      }
+      if (melhor < 0) break;
+      escolhidos.push(melhor);
+    }
+    for (const i of escolhidos)
+      exemplos.push({
+        classe,
+        x: c.x0 + ((i % c.colunas) + 0.5) / CELULAS_POR_QUADRADO,
+        y: c.y0 + (Math.floor(i / c.colunas) + 0.5) / CELULAS_POR_QUADRADO,
+      });
+  }
+  return exemplos;
+}
