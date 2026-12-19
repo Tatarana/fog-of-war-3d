@@ -613,6 +613,8 @@ function detectarGridAutomatico(prefixo: string): boolean {
 for (const [id, classe] of [
   ['marcar-piso', 'piso'],
   ['marcar-parede', 'parede'],
+  ['pintar-piso', 'pintar'],
+  ['apagar-piso', 'apagar'],
 ] as const)
   $(id).addEventListener('click', () => {
     if (!mapa?.piso) return;
@@ -623,6 +625,7 @@ for (const [id, classe] of [
 $('limpar-leitura').addEventListener('click', () => leitura.limpar());
 $('sugerir-paredes').addEventListener('click', () => leitura.sugerir());
 $('aceitar-paredes').addEventListener('click', () => leitura.aceitar());
+$('descartar-duvidosas').addEventListener('click', () => leitura.descartarDuvidosas());
 $<HTMLInputElement>('mostrar-leitura').addEventListener('change', (e) =>
   leitura.definirVisivel((e.target as HTMLInputElement).checked),
 );
@@ -784,6 +787,8 @@ let inicioDoGesto: { x: number; y: number; moveu: boolean } | null = null;
 let distanciaDaPinca = 0;
 /** O editor ficou com o arrasto (movendo um canto): o mapa não se mexe. */
 let arrastoDoEditor = false;
+/** O pincel da leitura ficou com o arrasto: pinta em vez de mover o mapa. */
+let arrastoDoPincel = false;
 const LIMIAR_DE_CLIQUE = 5;
 
 tela.addEventListener('pointerdown', (e) => {
@@ -792,6 +797,11 @@ tela.addEventListener('pointerdown', (e) => {
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ponteiros.size === 1) {
     inicioDoGesto = { x: e.clientX, y: e.clientY, moveu: false };
+    arrastoDoPincel = leitura.pincelAtivo && e.button === 0;
+    if (arrastoDoPincel) {
+      const p = mesa.pontoNoChao(e.clientX, e.clientY);
+      if (p) leitura.marcar(p);
+    }
     arrastoDoEditor =
       !cantos &&
       !leitura.marcando &&
@@ -816,6 +826,11 @@ tela.addEventListener('pointermove', (e) => {
     return;
   }
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (arrastoDoPincel) {
+    const p = mesa.pontoNoChao(e.clientX, e.clientY);
+    if (p) leitura.marcar(p);
+    return;
+  }
   if (arrastoDoEditor) {
     editor.pairar(e.clientX, e.clientY);
     return;
@@ -846,6 +861,8 @@ function soltarPonteiro(e: PointerEvent): void {
     const parado = !!inicioDoGesto && !inicioDoGesto.moveu && e.type === 'pointerup';
     inicioDoGesto = null;
     document.body.classList.remove('arrastando');
+    if (arrastoDoPincel) leitura.soltarPincel();
+    arrastoDoPincel = false;
     if (arrastoDoEditor) {
       arrastoDoEditor = false;
       editor.soltar();
@@ -857,8 +874,14 @@ function soltarPonteiro(e: PointerEvent): void {
         if (p) marcarCanto(p);
       } else if (leitura.marcando) {
         const p = mesa.pontoNoChao(e.clientX, e.clientY);
-        if (p) leitura.marcar(p);
-      } else editor.clicar(e.clientX, e.clientY);
+        if (p && !leitura.pincelAtivo) leitura.marcar(p);
+      } else {
+        const p = mesa.pontoNoChao(e.clientX, e.clientY);
+        // Com a ferramenta de selecionar, um clique perto de uma sugestão da leitura a descarta ou recupera.
+        const naSugestao =
+          !!p && editor.ferramenta === 'selecionar' && leitura.clicarSugestao(p, e.shiftKey);
+        if (!naSugestao) editor.clicar(e.clientX, e.clientY);
+      }
     } else if (parado && e.button === 2 && !cantos && !leitura.marcando) editor.cliqueDireito();
   }
   if (ponteiros.size < 2) distanciaDaPinca = 0;
@@ -953,7 +976,10 @@ function atualizarInterface(): void {
   $('marcar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'piso'));
   $('marcar-parede').setAttribute('aria-pressed', String(leitura.marcando === 'parede'));
   document.body.classList.toggle('marcando-leitura', !!leitura.marcando);
-  $<HTMLButtonElement>('aceitar-paredes').disabled = !leitura.sugestoes?.length;
+  $('pintar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'pintar'));
+  $('apagar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'apagar'));
+  $<HTMLButtonElement>('aceitar-paredes').disabled = !leitura.temSugestoes;
+  $<HTMLButtonElement>('descartar-duvidosas').disabled = !leitura.temDuvidosas;
   $<HTMLInputElement>('mostrar-leitura').checked = leitura.camadaVisivel;
   mostrarGrid.checked = mesa.gridVisivel;
   document.body.dataset.ferramenta = cantos ? 'alinhar' : editor.ferramenta;

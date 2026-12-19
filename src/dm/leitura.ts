@@ -93,16 +93,28 @@ export function celulasDoMapa(canvas: HTMLCanvasElement, piso: ImagemPiso): Celu
 const COR_PISO = 'rgba(90, 220, 120, 0.38)';
 const COR_RESTO = 'rgba(230, 70, 60, 0.28)';
 
+export type EstadoDaSugestao = 'normal' | 'duvidosa' | 'descartada';
+
+export interface SugestoesDesenhadas {
+  paredes: { seg: readonly [Ponto, Ponto]; estado: EstadoDaSugestao }[];
+  portas: { seg: readonly [Ponto, Ponto]; estado: EstadoDaSugestao }[];
+}
+
+const COR_SUGESTAO: Record<EstadoDaSugestao, string> = {
+  normal: '#ffd84d',
+  duvidosa: '#ff9a3c',
+  descartada: '#8a8a8a',
+};
+
 /**
- * Imagem da camada de leitura: piso em verde, o resto em vermelho, paredes sugeridas em amarelo e os
- * exemplos clicados como círculos.
- * Sem máscara, mostra só os exemplos.
+ * Imagem da camada de leitura: piso em verde, o resto em vermelho, paredes sugeridas em amarelo (duvidosas
+ * em laranja, descartadas em cinza tracejado), portas sugeridas em azul e os exemplos clicados como círculos.
  */
 export function desenharLeitura(
   c: Celulas,
   mascara: Uint8Array | null,
   exemplos: readonly ExemploDeLeitura[],
-  sugestoes: readonly [Ponto, Ponto][] = [],
+  sugestoes: SugestoesDesenhadas | null = null,
 ): HTMLCanvasElement {
   const px = 4;
   const canvas = document.createElement('canvas');
@@ -119,20 +131,39 @@ export function desenharLeitura(
         ctx.fillRect(x * px, y * px, px, px);
       }
   const escala = CELULAS_POR_QUADRADO * px;
-  // Paredes sugeridas: amarelo com contorno escuro, visível sobre o verde e o vermelho.
-  ctx.lineCap = 'round';
-  for (const [largura, cor] of [
-    [6, '#000'],
-    [3, '#ffd84d'],
-  ] as const) {
+  const linha = (
+    seg: readonly [Ponto, Ponto],
+    largura: number,
+    cor: string,
+    traco: number[],
+  ): void => {
+    const [a, b] = seg;
+    ctx.setLineDash(traco);
     ctx.lineWidth = largura;
     ctx.strokeStyle = cor;
     ctx.beginPath();
-    for (const [a, b] of sugestoes) {
-      ctx.moveTo((a[0] - c.x0) * escala, (a[1] - c.y0) * escala);
-      ctx.lineTo((b[0] - c.x0) * escala, (b[1] - c.y0) * escala);
-    }
+    ctx.moveTo((a[0] - c.x0) * escala, (a[1] - c.y0) * escala);
+    ctx.lineTo((b[0] - c.x0) * escala, (b[1] - c.y0) * escala);
     ctx.stroke();
+  };
+  ctx.lineCap = 'round';
+  if (sugestoes) {
+    // Descartadas por baixo, finas e tracejadas; as outras por cima, com contorno escuro.
+    for (const { seg, estado } of sugestoes.paredes)
+      if (estado === 'descartada') linha(seg, 2, COR_SUGESTAO.descartada, [6, 6]);
+    for (const { seg, estado } of sugestoes.paredes)
+      if (estado !== 'descartada') {
+        linha(seg, 6, '#000', []);
+        linha(seg, 3, COR_SUGESTAO[estado], []);
+      }
+    for (const { seg, estado } of sugestoes.portas) {
+      if (estado === 'descartada') linha(seg, 3, COR_SUGESTAO.descartada, [4, 4]);
+      else {
+        linha(seg, 9, '#000', []);
+        linha(seg, 6, '#4dc3ff', []);
+      }
+    }
+    ctx.setLineDash([]);
   }
   for (const e of exemplos) {
     ctx.beginPath();

@@ -265,9 +265,24 @@
             <button id="marcar-parede" type="button" aria-pressed="false">Marcar parede</button>
           </div>
           <div class="acoes-painel">
-            <button id="sugerir-paredes" type="button">Sugerir paredes</button>
+            <button id="pintar-piso" type="button" aria-pressed="false" title="Pincel: pinta piso">
+              Pincel: piso
+            </button>
+            <button id="apagar-piso" type="button" aria-pressed="false" title="Pincel: apaga piso">
+              Pincel: apagar
+            </button>
+          </div>
+          <div class="acoes-painel">
+            <button id="sugerir-paredes" type="button">Sugerir paredes e portas</button>
+          </div>
+          <p class="dica">
+            Clique numa sugestão para descartá-la ou recuperá-la; Shift+clique vale para o grupo
+            (uma sala, uma caixinha). As duvidosas ficam em laranja.
+          </p>
+          <div class="acoes-painel">
+            <button id="descartar-duvidosas" type="button" disabled>Descartar as duvidosas</button>
             <button id="aceitar-paredes" type="button" class="principal" disabled>
-              Aceitar as paredes
+              Aceitar as sugestões
             </button>
           </div>
           <label class="alternar linha-marcar">
