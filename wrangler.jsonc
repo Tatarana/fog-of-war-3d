@@ -30,7 +30,7 @@
         {
           "binding": "DB",
           "database_name": "fog-of-war-3d",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "a8d243f9-7ef1-4f87-b3f2-78602cf4e914",
           "migrations_dir": "migrations",
         },
       ],

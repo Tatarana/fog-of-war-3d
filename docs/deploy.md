@@ -20,10 +20,12 @@ O Worker `fog-of-war-3d` é criado sozinho no primeiro deploy aprovado.
 
 ## 2. Token do CI e GitHub (uma vez)
 
-1. **Token novo**, só para este projeto (o do cloud está restrito ao Worker do cloud): ícone do perfil → **Account settings → Account API tokens → Create a token**, nome `fog-of-war-3d-ci`, **Custom**:
-   - **Workers → Admin** (o primeiro deploy cria o Worker; depois dá para reduzir para **Editor** só no `fog-of-war-3d`);
-   - **D1 → Editor** (para as migrations);
-   - validade de 1 ano, sem filtro de IP.
+1. **Token novo na Cloudflare** (não no GitHub), só para este projeto, porque o do cloud está restrito ao Worker do cloud. No painel da Cloudflare, abra a conta e vá em **Manage account → Account API tokens → Create Token**, nome `fog-of-war-3d-ci`. Essa opção só aparece para **Super Administrator** da conta; sem ela, use **My Profile → API Tokens → Create Token**, com as mesmas permissões e restrito à conta do grupo. Em **Policies**, escolha **Start from scratch** (não use o modelo **Edit Cloudflare Workers**, que dá 13 permissões) e acrescente só:
+   - **Account → Workers Scripts → Edit** (publica o Worker e os arquivos do site);
+   - **Account → D1 → Edit** (para as migrations);
+   - **Account Resources:** só a conta do grupo;
+   - **Token expiration:** 1 year;
+   - **Client IP address filtering:** vazio.
 2. No GitHub (`Tatarana/fog-of-war-3d`), **Settings → Environments → New environment** `production`:
    - **Required reviewers** com quem pode aprovar deploys;
    - **Deployment branches and tags:** só `main`;
