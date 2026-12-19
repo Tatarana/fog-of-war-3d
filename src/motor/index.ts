@@ -10,3 +10,4 @@ export * from './camadas';
 export * from './filtro';
 export * from './desfazer';
 export * from './exemplo';
+export * from './leitura/grid';

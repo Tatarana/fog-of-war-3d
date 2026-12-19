@@ -21,6 +21,7 @@ import {
 import type { ModoCorte } from './corte';
 import { Editor, type Ferramenta } from './editor';
 import { desenharMapaDeExemplo } from './exemplo';
+import { detectarGridNoCanvas } from './leitura';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { Mesa3D } from './mesa3d';
 import { Nevoa } from './nevoa';
@@ -287,9 +288,10 @@ async function abrirMapa(
     status(`“${nome}” aberto, com paredes, portas e miniaturas prontas.`);
     return;
   }
-  // Mapa novo: o primeiro passo é alinhar o grid.
+  // Mapa novo: o primeiro passo é alinhar o grid, que a leitura tenta achar sozinha.
   $<HTMLDetailsElement>('painel-grid').open = true;
-  status(`“${nome}” aberto. Agora alinhe o grid com o da imagem.`);
+  if (!detectarGridAutomatico(`“${nome}” aberto.`))
+    status(`“${nome}” aberto. Não achei o grid na imagem: alinhe com Alinhar grid.`);
 }
 
 async function abrirArquivo(arquivo: File): Promise<void> {
@@ -575,6 +577,30 @@ function quadradosEntreCliques(): [number, number] {
     Math.max(1, Math.min(50, Math.round(Number($<HTMLInputElement>(id).value) || 1)));
   return [ler('cliques-x'), ler('cliques-y')];
 }
+
+/**
+ * Procura o grid na imagem e o aplica se a leitura for confiável. Devolve se aplicou. O mestre pode desfazer
+ * ou corrigir com Alinhar grid.
+ */
+function detectarGridAutomatico(prefixo: string): boolean {
+  if (!mapa?.piso || !imagem) return false;
+  const achado = detectarGridNoCanvas(imagem, mapa.piso.larguraPx);
+  if (!achado?.confiavel) return false;
+  aplicarAlinhamento(achado.alinhamento);
+  mesa.enquadrar();
+  const px = formatar(achado.alinhamento.pxPorQuadrado);
+  status(
+    `${prefixo} Grid detectado: ${px} px por quadrado. Confira as linhas; se estiver errado, use Alinhar grid.`.trim(),
+  );
+  return true;
+}
+
+$('detectar-grid').addEventListener('click', () => {
+  if (cantos) cancelarAlinhamento();
+  if (!detectarGridAutomatico(''))
+    status('Não achei um grid confiável na imagem. Alinhe com Alinhar grid.');
+  atualizarInterface();
+});
 
 $('alinhar').addEventListener('click', () => {
   if (cantos) cancelarAlinhamento();

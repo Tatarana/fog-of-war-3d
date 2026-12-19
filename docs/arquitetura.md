@@ -179,9 +179,18 @@ A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é e
 | 1b    | Traçar paredes e portas e vê-las subir em 3D na hora. **Feita**                                                                                   |
 | 1c    | Colocar e mover miniaturas e ver a névoa se abrir conforme a visão delas. Aqui entram as regras de cena e as camadas de névoa do cloud. **Feita** |
 | 1d    | Abrir a janela da TV, que só mostra o que foi descoberto. **Feita**                                                                               |
-| 1e    | Login e mapas salvos na nuvem, já no endereço de produção. **1e-1 (local) feita**; a 1e-2 (produção) espera os passos de [deploy](deploy.md)      |
+| 1e    | Login e mapas salvos na nuvem, já no endereço de produção. **Feita** (no ar desde 19/12/2026)                                                     |
 
 De 1a a 1d, tudo roda só no computador local; a 1e coloca o site no ar.
+
+A etapa 2 também vai em partes, cada uma testável no navegador:
+
+| Parte | O que dá para testar                                                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------- |
+| 2a    | Abrir uma imagem e ver o grid já alinhado sozinho, com botão para detectar de novo. **Feita**           |
+| 2b    | Clicar num trecho de piso e num de parede e ver a imagem separada nas duas classes                      |
+| 2c    | Ver as paredes sugeridas pela borda do piso, encaixadas no grid                                         |
+| 2d    | Revisar as sugestões (aceitar ou descartar, uma por uma ou em grupo), portas sugeridas e pincel de piso |
 
 ### Ferramentas do mestre
 
@@ -203,7 +212,7 @@ O mestre ajusta e cria na vista de cima e confere o resultado em 3D a qualquer m
 
 Roda no navegador do mestre, sem serviço externo. A imagem não sai do PC.
 
-1. **Grid:** acha o espaçamento pelas linhas que se repetem; o mestre confirma ou ajusta.
+1. **Grid:** acha o espaçamento pelas linhas que se repetem; o mestre confirma ou ajusta. Feito na 2a: perfis de variação de brilho por coluna e por linha, comprimidos por logaritmo (para as linhas finas não sumirem perto das paredes grossas) e sem o padrão de 8 px dos blocos JPEG; a autocorrelação acha o lado, e a soma dos harmônicos de Fourier o refina e dá a origem com fração de pixel.
 2. **Piso e parede:** o mestre clica num trecho de piso e num de parede, como exemplo. O computador separa a imagem nessas duas classes pela cor e pela textura.
 3. **Paredes:** a borda do piso vira paredes, simplificadas e encaixadas no grid. Curvas viram trechos retos curtos.
 4. **Portas:** aberturas estreitas na parede e desenhos típicos de porta viram sugestões de baixa confiança, sempre para revisar.
