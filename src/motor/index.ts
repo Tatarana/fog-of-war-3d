@@ -12,3 +12,4 @@ export * from './desfazer';
 export * from './exemplo';
 export * from './leitura/grid';
 export * from './leitura/piso';
+export * from './leitura/paredes';

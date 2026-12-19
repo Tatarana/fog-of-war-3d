@@ -224,6 +224,7 @@ const leitura = new PainelDeLeitura({
   mapa: () => mapa,
   imagem: () => imagem,
   status,
+  alterar: (novo, mensagem) => alterarMapa(novo, mensagem),
   mudou: () => atualizarInterface(),
 });
 
@@ -620,6 +621,8 @@ for (const [id, classe] of [
     leitura.alternarMarcacao(classe);
   });
 $('limpar-leitura').addEventListener('click', () => leitura.limpar());
+$('sugerir-paredes').addEventListener('click', () => leitura.sugerir());
+$('aceitar-paredes').addEventListener('click', () => leitura.aceitar());
 $<HTMLInputElement>('mostrar-leitura').addEventListener('change', (e) =>
   leitura.definirVisivel((e.target as HTMLInputElement).checked),
 );
@@ -950,6 +953,8 @@ function atualizarInterface(): void {
   $('marcar-piso').setAttribute('aria-pressed', String(leitura.marcando === 'piso'));
   $('marcar-parede').setAttribute('aria-pressed', String(leitura.marcando === 'parede'));
   document.body.classList.toggle('marcando-leitura', !!leitura.marcando);
+  $<HTMLButtonElement>('aceitar-paredes').disabled = !leitura.sugestoes?.length;
+  $<HTMLInputElement>('mostrar-leitura').checked = leitura.camadaVisivel;
   mostrarGrid.checked = mesa.gridVisivel;
   document.body.dataset.ferramenta = cantos ? 'alinhar' : editor.ferramenta;
   for (const b of botoesFerramenta)
