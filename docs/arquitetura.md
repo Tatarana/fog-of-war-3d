@@ -89,7 +89,7 @@ Como ficou na parte 1d:
 - Criaturas visíveis vão **sem nome**; jogadores vão com nome. Trancada, secreta, sangue frio e notas nunca saem.
 - Identificadores são resumos do original com um sal da sessão.
 - A imagem do piso e as máscaras vão recortadas na caixa da área descoberta, com o coberto apagado.
-- Por enquanto, a cena filtrada vai inteira a cada mudança, porque é pequena e o canal é local. As diferenças entram na etapa 4, com a rede.
+- A cena filtrada vai inteira a cada mudança: é pequena (alguns KB em JSON), inclusive pela rede. O que pesa são as imagens: pela rede, as máscaras vão comprimidas e o piso só vai quando muda (etapa 4).
 - O teste achou um vazamento real: um raio mirado na junção exata entre porta e parede escapava pela fresta, por arredondamento. Corrigido em `motor/geometria.ts`. A geometria veio do `fog-of-war-cloud`, que provavelmente tem o mesmo problema.
 
 ## 5. Tecnologia
@@ -153,7 +153,7 @@ Nos dois casos: saída HDMI livre, Windows 10 ou 11 e Chrome ou Edge atualizado.
 | `motor/selecao.ts`                         | 146    | Reescrever         | Pressupõe tela 2D; em 3D o clique vira um raio na cena                                              |
 | `motor/tipos.ts`                           | 107    | Reescrever         | Substituído pelo formato do §3                                                                      |
 | `client/editor/*`                          | —      | Reescrever         | Desenho e ponteiro são 2D; servem de referência de funções                                          |
-| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650    | Adaptar na etapa 4 | Sala, pareamento e reconexão                                                                        |
+| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650    | Adaptado na 4      | Sala, pareamento e reconexão; sem link aberto nem imagens pela API (vão dentro das mensagens)       |
 | `shared/protocolo.ts`                      | 93     | Reescrever         | Passa de imagem coberta para peças descobertas                                                      |
 | Login, sessões, campanhas, mapas na nuvem  | —      | Adaptar na etapa 1 | Inclui cache local e fila de sincronização                                                          |
 | `motor/arquivo-nevoa.ts`                   | 154    | Portado (leitura)  | Vira `shared/arquivo-nevoa.ts`, para importar mapas do fog-of-war 2D (ver "Mapas do fog-of-war 2D") |
@@ -168,7 +168,7 @@ Os testes do motor são portados junto com cada arquivo.
 | **1. Primeira sessão**     | Login, mapas salvos na nuvem, abrir imagem, alinhar o grid, traçar paredes e portas à mão, vista isométrica, mover miniaturas, abrir portas, revelar névoa, janela da TV | Uma sessão curta roda inteira com a TV no HDMI                 |
 | **2. Leitura de imagens**  | Sugestão automática de paredes e portas, revisada pelo mestre                                                                                                            | Nas imagens de exemplo, revisar é mais rápido que traçar à mão |
 | **3. Criar e detalhar**    | Mapa do zero, sem imagem; peças estilizadas, temas, tochas com sombra                                                                                                    | O mestre cria uma sala nova e troca o tema sem refazer o mapa  |
-| **4. Notebook de jogador** | Sala ao vivo e pareamento                                                                                                                                                | TV e notebook mostram a mesma cena                             |
+| **4. Notebook de jogador** | Sala ao vivo e pareamento. **Feita**                                                                                                                                     | TV e notebook mostram a mesma cena                             |
 | **5. Miniatura real**      | Foto vira avatar                                                                                                                                                         | Uma miniatura fotografada é reconhecível na mesa               |
 
 A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é entregue em partes, cada uma testável no navegador:
@@ -204,6 +204,17 @@ A etapa 3 também vai em partes:
 O catálogo (`motor/pecas.ts`) tem 17 modelos, de mesa e baú a estante, coluna e estátua, cada um com base (retângulo ou círculo), medidas e se bloqueia a visão. A base serve para clicar, para encaixar no grid (a peça fica no meio do bloco de quadrados que ocupa) e, nas que bloqueiam, para cortar a visão e a luz como uma parede em volta. Em 3D (`dm/pecas3d.ts`), cada modelo é montado com formas simples, sob a mesma névoa das paredes; a TV recebe só as peças com algum ponto descoberto, sem a regra de visão. Modelos detalhados podem substituir as formas depois, sem mudar o mapa.
 
 As luzes (`motor/luzes.ts`) vêm de um catálogo de cinco tipos (tocha na parede, lampião, vela, fogueira ou braseiro, luz mágica), cada um com alcance, altura da chama e cor; o mestre pode mudar tudo em cada luz e acendê-la ou apagá-la. A regra do que os jogadores enxergam não mudou: continua na camada de escuridão, que corta a luz nas paredes e nas peças que bloqueiam. Em 3D (`dm/luzes3d.ts`), cada tocha de miniatura e cada luz fixa acesa vira uma luz pontual na cor dela, e as primeiras fazem sombra de paredes, peças e miniaturas (as tochas das miniaturas primeiro, depois as luzes fixas mais perto do centro da tela). Quantas fazem sombra é um ajuste da máquina do mestre ("Sombras das luzes": nenhuma, 2, 4 ou 6), que vale também para a TV. Com luz acesa, o ambiente escurece e o piso passa a receber luz e sombra; perto da chama manda a luz 3D, e a camada de escuridão corta o que fica fora do alcance e garante um mínimo para o que já foi visto. O mestre nunca fica no escuro: o que a luz não alcança aparece a 60% na tela dele.
+
+### Notebook de jogador (etapa 4)
+
+O notebook abre `/jogador.html?rede`, a mesma página da TV, e recebe as mesmas mensagens pela sala ao vivo da campanha (`worker/mesa.ts`, 1 Durable Object por campanha):
+
+1. **Pareamento** (`worker/telas.ts`): o notebook guarda um token aleatório no navegador e mostra um código de 6 dígitos, válido por 10 minutos. O mestre digita o código no painel "Notebooks de jogador" e dá um nome. O banco guarda só o hash do token; o token nunca vai na URL (no WebSocket, vai no subprotocolo).
+2. **Sala:** o mestre conecta pela sessão ao abrir um mapa da campanha; os notebooks, pelo token. A sala só repassa o que o mestre manda, sem abrir nem guardar: tudo já sai filtrado do PC dele. Quem só assiste e insiste em mandar mensagens é desconectado. Quando um notebook entra, a sala pede ao mestre que mande tudo de novo.
+3. **No fio** (`shared/ao-vivo.ts`): cena, câmera e fim vão em JSON; as imagens, em binário, com as três máscaras comprimidas (deflate) e o piso só quando muda. A câmera sai no máximo 20 vezes por segundo.
+4. **Reconexão:** os dois lados reconectam sozinhos, com espera crescente até 15 s. Desconectar o notebook no painel corta o envio na hora; o notebook tira o mapa da tela e volta a mostrar um código novo.
+
+No ambiente local, o aviso de desconexão chega ao notebook uns 10 s depois (o proxy do servidor de desenvolvimento segura o fechamento); o envio para na hora. O link aberto do cloud (qualquer aparelho com o link) não foi portado.
 
 No mapa em branco, o piso fica no próprio mapa como um mapa de bits (um bit por quadrado, `pisoDesenhado`) e vira, na hora, uma imagem no estilo do tema. Assim a mesa, a névoa, o salvamento e a TV tratam o mapa em branco como um mapa de imagem.
 

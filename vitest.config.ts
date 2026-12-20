@@ -8,7 +8,11 @@ export default defineConfig({
         // Motor e cálculos do Modo DM: código puro, roda no Node.
         test: {
           name: 'motor',
-          include: ['tests/motor/**/*.test.ts', 'tests/dm/**/*.test.ts'],
+          include: [
+            'tests/motor/**/*.test.ts',
+            'tests/dm/**/*.test.ts',
+            'tests/shared/**/*.test.ts',
+          ],
           environment: 'node',
         },
       },

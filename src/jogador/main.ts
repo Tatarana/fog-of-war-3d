@@ -2,7 +2,8 @@
  * Visão player (parte 1d): a janela da TV. Só conhece o que o mestre mandou, já filtrado no PC dele
  * (docs/arquitetura.md §4). Não lê o mapa, o armazenamento nem nada do Modo DM.
  *
- * A mesma página vai servir ao notebook de jogador na etapa 4, com as mensagens chegando pela rede.
+ * A mesma página serve ao notebook de jogador (etapa 4): com `?rede` no endereço, as mensagens chegam pela
+ * sala ao vivo (`rede.ts`) em vez do canal entre janelas.
  */
 import { VERSAO_FORMATO, type Mapa, type Porta } from '../motor/tipos';
 import { Mesa3D } from '../dm/mesa3d';
@@ -15,6 +16,7 @@ import {
   type MensagemDaTela,
   type MensagemDoMestre,
 } from '../shared/protocolo';
+import { RedeDoJogador } from './rede';
 
 const $ = (id: string): HTMLElement => {
   const el = document.getElementById(id);
@@ -75,8 +77,30 @@ function mapaDaTela(c: CenaJogadores): Mapa {
   };
 }
 
+/** Pela rede (notebook) ou pelo canal entre janelas (TV no mesmo PC). */
+const pelaRede = new URLSearchParams(location.search).has('rede');
+
+let textoDeEspera = 'Aguardando o mestre…';
+
 function mostrarEspera(v: boolean): void {
   $('espera').hidden = !v;
+  if (v) $('espera-texto').textContent = textoDeEspera;
+}
+
+/** Avisos do notebook enquanto não há cena (pareamento, conexão). */
+function avisar(
+  texto: string | null,
+  codigo: string | null = null,
+  dica: string | null = null,
+): void {
+  if (texto === null) return mostrarEspera(false);
+  textoDeEspera = texto;
+  $('codigo').hidden = !codigo;
+  $('codigo').textContent = codigo ?? '';
+  $('espera-dica').hidden = !dica;
+  $('espera-dica').textContent = dica ?? '';
+  // Com uma cena na tela, o aviso de conexão não a cobre.
+  if (!cena || codigo) mostrarEspera(true);
 }
 
 function redesenhar(novaImagem: boolean): void {
@@ -126,18 +150,17 @@ async function receberImagens(
   redesenhar(true);
 }
 
-const canal = new BroadcastChannel(CANAL_LOCAL);
-canal.onmessage = (e: MessageEvent<MensagemDoMestre>) => {
-  const m = e.data;
-  if (!m || m.versao !== VERSAO_PROTOCOLO) return;
+async function receber(m: MensagemDoMestre): Promise<void> {
   if (m.tipo === 'cena') {
+    $('codigo').hidden = true;
+    $('espera-dica').hidden = true;
     cena = m.cena;
     uniforms.uEscuridaoAtiva.value = m.cena.escuridaoAtiva ? 1 : 0;
     if (m.cena.sombras !== undefined) mesa.definirSombras(m.cena.sombras);
     mesa.definirModoCorte(m.cena.corte);
     redesenhar(false);
   } else if (m.tipo === 'imagens') {
-    void receberImagens(m.imagens);
+    await receberImagens(m.imagens);
   } else if (m.tipo === 'camera') {
     mesa.definirCamera(m.camera, m.animar);
   } else if (m.tipo === 'fim') {
@@ -153,12 +176,27 @@ canal.onmessage = (e: MessageEvent<MensagemDoMestre>) => {
         corte: 'rebaixadas',
       }),
     );
+    textoDeEspera = pelaRede
+      ? 'Conectado. Aguardando o mestre abrir um mapa…'
+      : 'Aguardando o mestre…';
     mostrarEspera(true);
   }
-};
-const avisar = (m: MensagemDaTela): void => canal.postMessage(m);
-avisar({ tipo: 'ola', versao: VERSAO_PROTOCOLO });
-window.addEventListener('pagehide', () => avisar({ tipo: 'tchau', versao: VERSAO_PROTOCOLO }));
+}
+
+if (pelaRede) {
+  document.title = 'Fog of War 3D · Notebook';
+  void new RedeDoJogador(receber, { espera: avisar }).iniciar();
+} else {
+  const canal = new BroadcastChannel(CANAL_LOCAL);
+  canal.onmessage = (e: MessageEvent<MensagemDoMestre>) => {
+    const m = e.data;
+    if (!m || m.versao !== VERSAO_PROTOCOLO) return;
+    void receber(m);
+  };
+  const dizer = (m: MensagemDaTela): void => canal.postMessage(m);
+  dizer({ tipo: 'ola', versao: VERSAO_PROTOCOLO });
+  window.addEventListener('pagehide', () => dizer({ tipo: 'tchau', versao: VERSAO_PROTOCOLO }));
+}
 
 // Tela cheia precisa de um clique na própria janela (regra do navegador).
 const botaoTelaCheia = $('tela-cheia');

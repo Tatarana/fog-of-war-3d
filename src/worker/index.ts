@@ -1,6 +1,6 @@
 /**
- * Worker do fog-of-war-3d (parte 1e): login, sessões, campanhas e mapas na nuvem. Portado do
- * `fog-of-war-cloud`, sem as telas e a sala ao vivo, que entram na etapa 4.
+ * Worker do fog-of-war-3d: login, sessões, campanhas e mapas na nuvem (parte 1e) e a sala ao vivo com os
+ * notebooks de jogador (etapa 4). Portado do `fog-of-war-cloud`.
  */
 import type { Usuario } from '../shared/api';
 import { criarCampanha, eu, verCampanha } from './campanhas';
@@ -16,6 +16,17 @@ import {
   verMapa,
 } from './mapas';
 import { cookieApagado, revogarSessao, revogarTodas, sessaoAtual } from './sessoes';
+import {
+  conectarMestre,
+  conectarTela,
+  confirmarTela,
+  estadoDaTela,
+  iniciarPareamento,
+  listarTelas,
+  revogarTela,
+} from './telas';
+
+export { Mesa } from './mesa';
 
 interface Contexto {
   req: Request;
@@ -69,6 +80,18 @@ const AUTENTICADAS: Rota<Contexto>[] = [
   rota('GET', '/api/campanhas/:id/mapas/:mapa/arquivos/:tipo', ({ env, usuario }, p) =>
     baixarArquivo(env, p['id']!, p['mapa']!, p['tipo']!, usuario),
   ),
+  rota('GET', '/api/campanhas/:id/ao-vivo', ({ env, req, usuario }, p) =>
+    conectarMestre(env, req, p['id']!, usuario),
+  ),
+  rota('GET', '/api/campanhas/:id/telas', ({ env, usuario }, p) =>
+    listarTelas(env, p['id']!, usuario),
+  ),
+  rota('POST', '/api/campanhas/:id/telas', ({ env, req, usuario }, p) =>
+    confirmarTela(env, req, p['id']!, usuario),
+  ),
+  rota('DELETE', '/api/campanhas/:id/telas/:tela', ({ env, usuario }, p) =>
+    revogarTela(env, p['id']!, p['tela']!, usuario),
+  ),
 ];
 
 async function atender(req: Request, env: Env): Promise<Response> {
@@ -85,6 +108,11 @@ async function atender(req: Request, env: Env): Promise<Response> {
   if (pathname === '/api/auth/google/callback' && req.method === 'GET')
     return retornoGoogle(env, req, url);
   if (pathname === '/api/auth/dev/entrar' && req.method === 'POST') return entrarDev(env, req, url);
+  // Notebooks de jogador: entram pelo token da tela, sem login.
+  if (pathname === '/api/telas/pareamentos' && req.method === 'POST')
+    return iniciarPareamento(env, req);
+  if (pathname === '/api/telas/eu' && req.method === 'GET') return estadoDaTela(env, req);
+  if (pathname === '/api/telas/ao-vivo' && req.method === 'GET') return conectarTela(env, req);
 
   const achada = encontrarRota(AUTENTICADAS, req.method, url);
   if (achada === 'metodo') return erro(405, 'Método não permitido.');

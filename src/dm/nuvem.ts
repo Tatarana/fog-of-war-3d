@@ -107,7 +107,22 @@ export const nuvem = {
   /** Grava o mapa. Conflito (409) vira `ErroNuvem` com a versão atual em `corpo`. */
   gravarMapa: (c: string, m: string, p: PedidoGravarMapa): Promise<RespostaGravarMapa> =>
     jsonDe(pedir(`/api/campanhas/${c}/mapas/${m}`, enviarJson('PUT', p))),
+  /** Notebooks de jogador pareados com a campanha (etapa 4). */
+  telas: (c: string): Promise<{ telas: TelaPareada[] }> =>
+    jsonDe(pedir(`/api/campanhas/${c}/telas`)),
+  parearTela: (c: string, codigo: string, nome: string): Promise<TelaPareada> =>
+    jsonDe(pedir(`/api/campanhas/${c}/telas`, enviarJson('POST', { codigo, nome }))),
+  async desconectarTela(c: string, tela: string): Promise<void> {
+    await pedir(`/api/campanhas/${c}/telas/${tela}`, { method: 'DELETE' });
+  },
 };
+
+export interface TelaPareada {
+  id: string;
+  nome: string;
+  criadoEm?: number;
+  ultimoAcesso?: number | null;
+}
 
 export const versaoDoConflito = (e: ErroNuvem): number =>
   (e.corpo as ConflitoMapa | null)?.versaoAtual ?? 0;

@@ -181,6 +181,40 @@
             <button id="enviar-enquadramento" type="button">Enviar meu enquadramento</button>
           </div>
         </details>
+        <details id="painel-notebooks">
+          <summary>Notebooks de jogador</summary>
+          <p class="dica" id="estado-notebooks">Nenhum notebook conectado.</p>
+          <p class="dica">
+            No notebook, abra <span id="endereco-notebook" class="endereco"></span> e digite aqui o
+            código que aparecer. Ele mostra a mesma cena da TV, com a mesma câmera.
+          </p>
+          <label class="linha">
+            <span>Código</span>
+            <input
+              id="codigo-notebook"
+              class="texto"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="7"
+              placeholder="000000"
+            />
+          </label>
+          <label class="linha">
+            <span>Nome</span>
+            <input
+              id="nome-notebook"
+              class="texto"
+              type="text"
+              maxlength="40"
+              placeholder="Notebook da mesa"
+            />
+          </label>
+          <div class="acoes-painel">
+            <button id="parear-notebook" type="button">Parear notebook</button>
+          </div>
+          <ul id="lista-notebooks" class="lista-notebooks"></ul>
+        </details>
         <details id="painel-nevoa" open>
           <summary>Névoa e visão</summary>
           <label

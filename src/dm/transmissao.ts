@@ -1,7 +1,7 @@
 /**
  * Transmissão do Modo DM para a visão player (parte 1d). Monta a cena filtrada, os recortes de imagem e a
- * câmera, e manda pelo canal entre janelas do mesmo PC. Nada sai sem passar pelo filtro
- * (`motor/filtro.ts`).
+ * câmera, e manda pelo canal entre janelas do mesmo PC e, na etapa 4, pela sala ao vivo até os notebooks.
+ * Nada sai sem passar pelo filtro (`motor/filtro.ts`).
  */
 import { filtrarParaJogadores, novoSal, type Mapa, type Miniatura } from '../motor';
 import {
@@ -11,6 +11,7 @@ import {
   type MensagemDaTela,
   type MensagemDoMestre,
 } from '../shared/protocolo';
+import type { SalaAoVivo } from './ao-vivo';
 import type { ModoCorte } from './corte';
 import type { Nevoa } from './nevoa';
 
@@ -40,6 +41,9 @@ export class Transmissao {
   private imagensPendentes = false;
   private telas = 0;
 
+  /** Sala ao vivo dos notebooks de jogador, se houver. */
+  rede: SalaAoVivo | null = null;
+
   /** Chamado quando uma TV abre ou fecha, com o número de telas abertas. */
   aoMudarTelas: ((n: number) => void) | null = null;
 
@@ -63,9 +67,10 @@ export class Transmissao {
 
   private enviar(m: MensagemDoMestre): void {
     this.canal.postMessage(m);
+    this.rede?.enviar(m);
   }
 
-  /** Cena, imagens e câmera, de uma vez (quando a TV acaba de abrir). */
+  /** Cena, imagens e câmera, de uma vez (quando uma TV ou um notebook acaba de entrar). */
   enviarTudo(): void {
     this.enviarCena();
     this.agendarImagens(true);

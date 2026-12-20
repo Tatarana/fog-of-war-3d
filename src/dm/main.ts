@@ -33,7 +33,9 @@ import { detectarGridNoCanvas } from './leitura';
 import { PainelDeLeitura } from './painel-leitura';
 import { desenharPisoDoTema } from './temas';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
+import { SalaAoVivo } from './ao-vivo';
 import { Mesa3D, SOMBRAS_PADRAO } from './mesa3d';
+import { PainelNotebooks } from './painel-notebooks';
 import { Nevoa } from './nevoa';
 import { chaveDoRegistro, lerRegistro } from './armazenamento';
 import { TelaInicial } from './inicio';
@@ -120,6 +122,15 @@ const transmissao = new Transmissao({
   sombras: () => mesa.sombras,
   camera: cameraDaTv,
 });
+
+// Notebooks de jogador (etapa 4): as mesmas mensagens da TV, pela sala ao vivo da campanha.
+const sala = new SalaAoVivo();
+transmissao.rede = sala;
+sala.aoPedirTudo = () => {
+  if (mapa) transmissao.enviarTudo();
+};
+const notebooks = new PainelNotebooks({ sala, campanha: () => campanhaAtual(), status });
+sala.aoMudar = () => notebooks.desenhar();
 
 /** Enquadramento guardado pelo botão "Enviar meu enquadramento" (modo "fixa"). */
 let enquadramentoFixo: CameraJogadores | null = null;
@@ -291,6 +302,8 @@ async function exibirMapa(
   mesa.definirVista('isometrica');
   mesa.enquadrar(false);
   atualizarInterface();
+  sala.usarCampanha(campanhaAtual());
+  void notebooks.atualizarLista();
   transmitir();
   transmissao.enviarCamera(false);
 }
