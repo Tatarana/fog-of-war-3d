@@ -143,20 +143,20 @@ Nos dois casos: saída HDMI livre, Windows 10 ou 11 e Chrome ou Edge atualizado.
 
 ## 6. O que reaproveitar do fog-of-war-cloud
 
-| Origem                                     | Linhas | Uso                | Observação                                                                                    |
-| ------------------------------------------ | ------ | ------------------ | --------------------------------------------------------------------------------------------- |
-| `motor/geometria.ts`                       | 150    | Como está          | Polígono de visão e linha de visão; a visão continua calculada em planta                      |
-| `motor/cena.ts`                            | 201    | Adaptado na 1c     | Luz, infravisão e criaturas escondidas, em quadrados. As regras das notas entram com as notas |
-| `motor/camadas.ts`                         | 267    | Adaptado na 1c     | Desenha em quadrados; ganhou a camada de visão atual, para a área lembrada aparecer esmaecida |
-| `motor/deteccao.ts`                        | 144    | Adaptar            | Detector atual, limitado a linhas retas; base de comparação para o novo                       |
-| `motor/desfazer.ts`                        | 73     | Adaptar            | Novo formato do mapa                                                                          |
-| `motor/selecao.ts`                         | 146    | Reescrever         | Pressupõe tela 2D; em 3D o clique vira um raio na cena                                        |
-| `motor/tipos.ts`                           | 107    | Reescrever         | Substituído pelo formato do §3                                                                |
-| `client/editor/*`                          | —      | Reescrever         | Desenho e ponteiro são 2D; servem de referência de funções                                    |
-| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650    | Adaptar na etapa 4 | Sala, pareamento e reconexão                                                                  |
-| `shared/protocolo.ts`                      | 93     | Reescrever         | Passa de imagem coberta para peças descobertas                                                |
-| Login, sessões, campanhas, mapas na nuvem  | —      | Adaptar na etapa 1 | Inclui cache local e fila de sincronização                                                    |
-| `motor/arquivo-nevoa.ts`                   | 154    | Deixar para trás   | Importar mapas antigos pode ser avaliado depois                                               |
+| Origem                                     | Linhas | Uso                | Observação                                                                                          |
+| ------------------------------------------ | ------ | ------------------ | --------------------------------------------------------------------------------------------------- |
+| `motor/geometria.ts`                       | 150    | Como está          | Polígono de visão e linha de visão; a visão continua calculada em planta                            |
+| `motor/cena.ts`                            | 201    | Adaptado na 1c     | Luz, infravisão e criaturas escondidas, em quadrados. As regras das notas entram com as notas       |
+| `motor/camadas.ts`                         | 267    | Adaptado na 1c     | Desenha em quadrados; ganhou a camada de visão atual, para a área lembrada aparecer esmaecida       |
+| `motor/deteccao.ts`                        | 144    | Adaptar            | Detector atual, limitado a linhas retas; base de comparação para o novo                             |
+| `motor/desfazer.ts`                        | 73     | Adaptar            | Novo formato do mapa                                                                                |
+| `motor/selecao.ts`                         | 146    | Reescrever         | Pressupõe tela 2D; em 3D o clique vira um raio na cena                                              |
+| `motor/tipos.ts`                           | 107    | Reescrever         | Substituído pelo formato do §3                                                                      |
+| `client/editor/*`                          | —      | Reescrever         | Desenho e ponteiro são 2D; servem de referência de funções                                          |
+| `worker/mesa.ts`, `ao-vivo.ts`, `telas.ts` | 650    | Adaptar na etapa 4 | Sala, pareamento e reconexão                                                                        |
+| `shared/protocolo.ts`                      | 93     | Reescrever         | Passa de imagem coberta para peças descobertas                                                      |
+| Login, sessões, campanhas, mapas na nuvem  | —      | Adaptar na etapa 1 | Inclui cache local e fila de sincronização                                                          |
+| `motor/arquivo-nevoa.ts`                   | 154    | Portado (leitura)  | Vira `shared/arquivo-nevoa.ts`, para importar mapas do fog-of-war 2D (ver "Mapas do fog-of-war 2D") |
 
 Os testes do motor são portados junto com cada arquivo.
 
@@ -235,6 +235,15 @@ Ao abrir uma imagem nova, com o grid achado, a leitura já roda sozinha: os exem
 A etapa 2 fica pronta de verdade quando, nas imagens reais do mestre, revisar for mais rápido que traçar à mão; até agora ela foi medida só no mapa de exemplo.
 
 O detector atual do `fog-of-war-cloud` só acha linhas escuras retas e serve de base de comparação. Se a leitura não for boa o bastante nas imagens reais, um modelo de IA de visão entra como decisão à parte, porque provavelmente exigiria enviar a imagem para fora.
+
+### Mapas do fog-of-war 2D
+
+Um mapa do fog-of-war 2D (cloud ou v1) vira mapa 3D de dois jeitos:
+
+- **Abrir em 3D**, botão no editor do cloud: abre o 3D numa aba nova (`/?de=fow`). O 3D avisa que está pronto e o cloud responde com o `.nevoa` do mapa aberto, pelo navegador (`postMessage`). O cloud só entrega à origem do 3D e à aba que ele abriu; o 3D só aceita da aba que o abriu e da origem do cloud (`localhost:5173` no ambiente local, o endereço de produção no ar). Nenhum servidor participa e os bancos continuam separados. O arquivo recebido fica guardado no aparelho até ser importado, porque o login com o Google recarrega a página e corta a ligação com a aba do cloud.
+- **Importar do fog-of-war (.nevoa)**, na lista de mapas, ou arrastar o arquivo para a janela: aceita também o "Exportar todos".
+
+A conversão (`motor/importar-fow.ts`) usa o grid calibrado no fog-of-war (sem ele, a leitura da imagem; sem leitura, o mestre alinha depois). Paredes e portas vão como estão; colunas e blocos viram paredes em volta, até haver peças que bloqueiam a visão; luzes, notas, criaturas e jogadores mantêm o estado; a névoa e a memória vão para o retângulo da imagem. As fotos dos tokens ainda não vêm: as miniaturas chegam como peões coloridos até a etapa 5.
 
 ### Backlog
 

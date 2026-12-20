@@ -12,6 +12,8 @@ import {
   escondidaDosJogadores,
   LADO_MAXIMO_EM_BRANCO,
   TEMAS,
+  alinhamentoDoFow,
+  converterDoFow,
   contarPiso,
   levantarParedes,
   pintarDisco,
@@ -39,6 +41,8 @@ import { ErroNuvem, nuvem } from './nuvem';
 import { Salvamento, type EstadoSalvamento } from './salvamento';
 import { Transmissao } from './transmissao';
 import type { CameraJogadores } from '../shared/protocolo';
+import { ArquivoNevoaInvalido, lerArquivoNevoa } from '../shared/arquivo-nevoa';
+import { apagarPendente, lerPendente, receberDoFow } from './importar-fow';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -475,6 +479,105 @@ async function abrirSalvo(c: string, id: string): Promise<void> {
   status(`“${fonte.mapa.nome}” aberto.`);
 }
 
+const ehNevoa = (f: File): boolean => /\.nevoa$/i.test(f.name);
+
+/**
+ * Importa mapas do fog-of-war 2D (arquivo `.nevoa`, ou o que o botão "Abrir em 3D" do cloud enviou). Cada
+ * mapa vira um mapa 3D novo nesta campanha, com paredes, portas, miniaturas, notas, luzes e a área já
+ * explorada; o último fica aberto. Devolve se importou algum.
+ */
+async function importarNevoa(arquivo: Blob): Promise<boolean> {
+  const c = campanhaAtual();
+  if (!c) {
+    status('Entre e escolha uma campanha antes de importar.');
+    return false;
+  }
+  status('Lendo o mapa do fog-of-war…');
+  let conteudo;
+  try {
+    conteudo = await lerArquivoNevoa(arquivo);
+  } catch (e) {
+    status(
+      e instanceof ArquivoNevoaInvalido
+        ? `${e.message} Exporte o mapa de novo no fog-of-war.`
+        : 'Não foi possível ler o arquivo.',
+    );
+    return false;
+  }
+  if (!conteudo.mapas.length) {
+    status('O arquivo não tem nenhum mapa.');
+    return false;
+  }
+  let importados = 0;
+  let ultimo = '';
+  for (const [i, m] of conteudo.mapas.entries()) {
+    status(`Importando “${m.nome}” (${i + 1} de ${conteudo.mapas.length})…`);
+    let img;
+    try {
+      img = await carregarImagem(m.imagem, mesa.ladoMaximoDeTextura);
+    } catch {
+      status(`A imagem de “${m.nome}” não abriu; pulei esse mapa.`);
+      continue;
+    }
+    // Grid calibrado no fog-of-war; sem ele, a leitura da imagem; sem leitura, o mestre alinha depois.
+    let alinhamento = alinhamentoDoFow(m.estado.grid);
+    let semGrid = false;
+    if (!alinhamento) {
+      const achado = detectarGridNoCanvas(img.canvas, img.larguraPx);
+      alinhamento = achado?.confiavel ? achado.alinhamento : alinhamentoInicial(img.larguraPx);
+      semGrid = !achado?.confiavel;
+    }
+    const { mapa: novo, contagem } = converterDoFow(m.estado, m.nome, {
+      chave: novoId(),
+      larguraPx: img.larguraPx,
+      alturaPx: img.alturaPx,
+      alinhamento,
+    });
+    await exibirMapa(novo, img.canvas, m.imagem, null);
+    if (m.nevoa || m.memoria) {
+      await nevoa.carregarDoFow(novo, m.nevoa, m.memoria);
+      nevoa.recompor(novo);
+      transmitir();
+    }
+    salvamento.iniciar(c, novo.id, 0, true);
+    // Com mais mapas pela frente, este termina de salvar antes do próximo abrir.
+    if (i < conteudo.mapas.length - 1) await salvamento.salvar().catch(() => undefined);
+    importados++;
+    const partes = [
+      `${contagem.paredes} paredes`,
+      `${contagem.portas} portas`,
+      `${contagem.jogadores + contagem.criaturas} miniaturas`,
+    ];
+    if (contagem.notas) partes.push(`${contagem.notas} notas`);
+    if (contagem.luzes) partes.push(`${contagem.luzes} luzes`);
+    ultimo =
+      `“${novo.nome}” importado do fog-of-war: ${partes.join(', ')}.` +
+      (semGrid ? ' O mapa não tinha grid calibrado: confira com Alinhar grid.' : '');
+  }
+  if (!importados) return false;
+  status(
+    conteudo.mapas.length > 1
+      ? `${importados} mapas importados; o último está aberto. ${ultimo}`
+      : ultimo,
+  );
+  return true;
+}
+
+/** Mapa recebido pelo "Abrir em 3D" e ainda não importado: entra assim que houver campanha escolhida. */
+let importandoPendente = false;
+async function importarPendente(): Promise<void> {
+  if (importandoPendente) return;
+  importandoPendente = true;
+  try {
+    const arquivo = await lerPendente();
+    if (!arquivo) return;
+    await apagarPendente();
+    await importarNevoa(arquivo);
+  } finally {
+    importandoPendente = false;
+  }
+}
+
 /** Volta à lista de mapas, salvando antes. */
 async function voltarAoInicio(): Promise<void> {
   if (mapa) await salvamento.salvar().catch(() => undefined);
@@ -519,6 +622,14 @@ const inicio = new TelaInicial($('inicio-conteudo'), {
   novoDeImagem: () => arquivo.click(),
   novoExemplo: () => void abrirExemplo(),
   novoEmBranco: () => void abrirEmBranco(),
+  importarNevoa: () => arquivoNevoa.click(),
+  campanhaPronta: () => void importarPendente(),
+});
+const arquivoNevoa = $<HTMLInputElement>('arquivo-nevoa');
+arquivoNevoa.addEventListener('change', () => {
+  const f = arquivoNevoa.files?.[0];
+  if (f) void importarNevoa(f);
+  arquivoNevoa.value = '';
 });
 
 // ---------- Salvamento ----------
@@ -578,7 +689,7 @@ window.addEventListener('drop', (e) => {
   arrastosDeArquivo = 0;
   $('soltar').hidden = true;
   const f = e.dataTransfer?.files[0];
-  if (f) void abrirArquivo(f);
+  if (f) void (ehNevoa(f) ? importarNevoa(f) : abrirArquivo(f));
 });
 
 // ---------- Alinhamento do grid ----------
@@ -1189,8 +1300,21 @@ function atualizarInterface(): void {
 }
 
 atualizarInterface();
-void inicio.mostrar();
+void (async () => {
+  // Aberto pelo "Abrir em 3D" do cloud: recebe o mapa antes de qualquer coisa (o login pode recarregar a
+  // página e cortar a ligação com a aba do cloud).
+  if (new URLSearchParams(location.search).has('de')) {
+    status('Recebendo o mapa do fog-of-war…');
+    const recebido = await receberDoFow();
+    status(
+      recebido
+        ? 'Mapa do fog-of-war recebido. Entre, se preciso, e escolha a campanha para onde ele vai.'
+        : 'O mapa do fog-of-war não chegou. Clique de novo em Abrir em 3D, sem fechar a aba do fog-of-war.',
+    );
+  }
+  await inicio.mostrar();
+})();
 
 // Só no ambiente local: acesso para inspecionar a cena pelo console do navegador.
 if (import.meta.env.DEV)
-  Object.assign(window, { __fog: { mesa, editor, salvamento, mapa: () => mapa } });
+  Object.assign(window, { __fog: { mesa, editor, salvamento, nevoa, mapa: () => mapa } });

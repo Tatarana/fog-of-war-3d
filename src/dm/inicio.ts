@@ -12,6 +12,10 @@ export interface AcoesDoInicio {
   novoDeImagem(campanhaId: string): void;
   novoExemplo(campanhaId: string): void;
   novoEmBranco(campanhaId: string): void;
+  /** Importar um arquivo `.nevoa` do fog-of-war 2D. */
+  importarNevoa(campanhaId: string): void;
+  /** A lista de mapas de uma campanha apareceu (um mapa recebido do fog-of-war pode entrar agora). */
+  campanhaPronta(campanhaId: string): void;
 }
 
 interface ItemDeMapa {
@@ -256,10 +260,17 @@ export class TelaInicial {
     exemplo.addEventListener('click', () => this.acoes.novoExemplo(c.id));
     const branco = el('button', { type: 'button' }, 'Mapa em branco');
     branco.addEventListener('click', () => this.acoes.novoEmBranco(c.id));
+    const doFow = el('button', { type: 'button' }, 'Importar do fog-of-war (.nevoa)');
+    doFow.addEventListener('click', () => this.acoes.importarNevoa(c.id));
     filhos.push(
-      el('div', { className: 'acoes' }, novo, branco, exemplo),
-      el('p', { className: 'dica' }, 'Também dá para arrastar uma imagem para esta janela.'),
+      el('div', { className: 'acoes' }, novo, branco, exemplo, doFow),
+      el(
+        'p',
+        { className: 'dica' },
+        'Também dá para arrastar uma imagem ou um .nevoa para esta janela. No fog-of-war, o botão Abrir em 3D traz o mapa direto para cá.',
+      ),
     );
     this.desenhar(...filhos);
+    this.acoes.campanhaPronta(c.id);
   }
 }

@@ -257,6 +257,32 @@ export class Nevoa {
     await Promise.all([desenhar(c.nevoa, nevoa), desenhar(c.memoria, memoria)]);
   }
 
+  /**
+   * Carrega névoa e memória vindas do fog-of-war 2D. Lá as camadas cobrem exatamente a imagem; aqui a área
+   * tem um quadrado de folga, então o PNG vai para o retângulo da imagem. Fora dela fica coberto. Chamar
+   * logo depois de `iniciar`.
+   */
+  async carregarDoFow(mapa: Mapa, nevoa: Blob | null, memoria: Blob | null): Promise<void> {
+    const c = this.camadas;
+    if (!c || !mapa.piso) return;
+    const l = limitesDaImagem(mapa.piso);
+    const w = l.x1 - l.x0;
+    const h = l.y1 - l.y0;
+    const desenhar = async (camada: CamadaCanvas, b: Blob | null): Promise<void> => {
+      if (!b) return;
+      const img = await createImageBitmap(b).catch(() => null);
+      if (!img) return;
+      // A camada já desenha em quadrados (transformarCamada).
+      camada.ctx.save();
+      camada.ctx.globalCompositeOperation = 'source-over';
+      camada.ctx.clearRect(l.x0, l.y0, w, h);
+      camada.ctx.drawImage(img, l.x0, l.y0, w, h);
+      camada.ctx.restore();
+      img.close();
+    };
+    await Promise.all([desenhar(c.nevoa, nevoa), desenhar(c.memoria, memoria)]);
+  }
+
   /** Leitura de pontos das camadas compostas, para saber quem está escondido. */
   /**
    * Recortes para a visão player: a caixa da área descoberta, as três máscaras recortadas nela e a imagem do
