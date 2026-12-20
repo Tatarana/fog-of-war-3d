@@ -48,7 +48,7 @@ async function transformar(
   bytes: Uint8Array,
   t: CompressionStream | DecompressionStream,
 ): Promise<Uint8Array> {
-  const saida = new Blob([bytes as BlobPart]).stream().pipeThrough(t);
+  const saida = new Blob([new Uint8Array(bytes)]).stream().pipeThrough(t);
   return new Uint8Array(await new Response(saida).arrayBuffer());
 }
 
@@ -132,7 +132,7 @@ export async function decodificarImagens(
   let piso: Blob | null = pisoAnterior;
   if (cab.piso !== undefined) {
     const p = cab.piso ? pedacos.shift() : undefined;
-    piso = p && cab.piso ? new Blob([p as BlobPart], { type: cab.piso }) : null;
+    piso = p && cab.piso ? new Blob([new Uint8Array(p)], { type: cab.piso }) : null;
   }
   if (pedacos.length !== 3) throw new MensagemInvalida('Máscaras incompletas.');
   const [cobertura, visao, escuridao] = await Promise.all(pedacos.map(descomprimir));
