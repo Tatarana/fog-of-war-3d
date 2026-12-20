@@ -49,6 +49,18 @@ export interface MiniaturaVista {
   cor: string;
 }
 
+/** Peça vista: só o que é preciso para desenhá-la. */
+export interface PecaVista {
+  id: string;
+  modelo: string;
+  x: number;
+  y: number;
+  giro: number;
+  escala: number;
+  largura?: number;
+  profundidade?: number;
+}
+
 export interface LuzVista {
   id: string;
   x: number;
@@ -63,6 +75,8 @@ export interface CenaJogadores {
   paredes: TrechoDeParede[];
   portas: PortaVista[];
   miniaturas: MiniaturaVista[];
+  /** Ausente nas versões antigas do Modo DM. */
+  pecas?: PecaVista[];
   luzes: LuzVista[];
   escuridaoAtiva: boolean;
   corte: 'rebaixadas' | 'transparentes';

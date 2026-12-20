@@ -6,7 +6,7 @@
  *
  * Correspondência:
  * - paredes e portas → paredes em pé e portas de madeira, no mesmo estado (aberta ou fechada);
- * - colunas e blocos → paredes em volta (um polígono de 8 lados ou um retângulo), que bloqueiam a visão;
+ * - colunas e blocos → peças Coluna e Bloco de pedra, com as medidas de cada um, que bloqueiam a visão;
  * - luzes fixas → luzes, com o alcance em quadrados (pés ÷ 5);
  * - notas → notas, com o texto do mestre no fim;
  * - monstros e NPCs → miniaturas de criatura; os tokens dos jogadores → miniaturas de jogador.
@@ -15,6 +15,7 @@ import type { EstadoFow, GridFow, NotaFow, PontoFow } from '../shared/arquivo-ne
 import { novaParede } from './edicao';
 import { PX_POR_QUADRADO_MINIMO, criarMapa, novoId, pxParaQuadrado } from './mapa';
 import { COR_DE_CRIATURA, CORES_DE_JOGADOR } from './miniaturas';
+import { novaPeca } from './pecas';
 import type {
   Alinhamento,
   ImagemPiso,
@@ -23,6 +24,7 @@ import type {
   Miniatura,
   Nota,
   Parede,
+  Peca,
   Ponto,
   Porta,
   TipoNota,
@@ -31,7 +33,6 @@ import type {
 /** 1 quadrado = 5 pés. */
 const PES_POR_QUADRADO = 5;
 /** Lados do polígono que contorna uma coluna. */
-const LADOS_DA_COLUNA = 8;
 const COR_DE_NPC = '#d9a03f';
 const COR_DA_LUZ = '#ffb060';
 const ALTURA_DA_LUZ = 1.5;
@@ -113,35 +114,29 @@ export function converterDoFow(estado: EstadoFow, nome: string, piso: ImagemPiso
     else paredes.push(novaParede(a, b));
   }
 
-  // Colunas e blocos: no 3D ainda não há peças que bloqueiam a visão; viram paredes em volta.
+  // Colunas e blocos viram peças do catálogo, com as medidas de cada um, bloqueando a visão.
   const objetos = Array.isArray(estado.grid?.objs) ? estado.grid.objs : [];
-  const contorno = (pontos: Ponto[]): void => {
-    for (let i = 0; i < pontos.length; i++) {
-      const a = pontos[i]!;
-      const b = pontos[(i + 1) % pontos.length]!;
-      paredes.push(novaParede(a, b));
-    }
-  };
-  let objetosValidos = 0;
+  const lado = (px: number): number => px / al.pxPorQuadrado;
+  const pecas: Peca[] = [];
   for (const o of objetos) {
     if (o?.k === 'c') {
       const r = numero(o.r);
       if (r <= 0) continue;
-      const pontos: Ponto[] = [];
-      for (let i = 0; i < LADOS_DA_COLUNA; i++) {
-        const ang = (i / LADOS_DA_COLUNA) * Math.PI * 2;
-        pontos.push(q(numero(o.x) + r * Math.cos(ang), numero(o.y) + r * Math.sin(ang)));
-      }
-      contorno(pontos);
-      objetosValidos++;
+      const peca = novaPeca('coluna', xy(o));
+      pecas.push({ ...peca, largura: lado(2 * r), profundidade: lado(2 * r), bloqueiaVisao: true });
     } else if (o?.k === 'r') {
       const x1 = Math.min(numero(o.x1), numero(o.x2));
       const x2 = Math.max(numero(o.x1), numero(o.x2));
       const y1 = Math.min(numero(o.y1), numero(o.y2));
       const y2 = Math.max(numero(o.y1), numero(o.y2));
       if (x2 <= x1 || y2 <= y1) continue;
-      contorno([q(x1, y1), q(x2, y1), q(x2, y2), q(x1, y2)]);
-      objetosValidos++;
+      const peca = novaPeca('bloco', xy({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 }));
+      pecas.push({
+        ...peca,
+        largura: lado(x2 - x1),
+        profundidade: lado(y2 - y1),
+        bloqueiaVisao: true,
+      });
     }
   }
 
@@ -213,6 +208,7 @@ export function converterDoFow(estado: EstadoFow, nome: string, piso: ImagemPiso
     ...criarMapa(nome, piso),
     paredes,
     portas,
+    pecas,
     luzes,
     notas,
     miniaturas: [...jogadores, ...criaturas],
@@ -222,7 +218,7 @@ export function converterDoFow(estado: EstadoFow, nome: string, piso: ImagemPiso
     contagem: {
       paredes: paredes.length,
       portas: portas.length,
-      objetos: objetosValidos,
+      objetos: pecas.length,
       luzes: luzes.length,
       notas: notas.length,
       criaturas: criaturas.length,

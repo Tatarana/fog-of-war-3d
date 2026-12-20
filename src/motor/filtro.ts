@@ -6,15 +6,18 @@
  * - paredes saem cortadas em trechos, e só os trechos descobertos;
  * - porta secreta fechada sai como trecho de parede comum; trancada e secreta nunca saem;
  * - criaturas escondidas não saem; as visíveis saem sem nome;
+ * - peças só saem se algum ponto da base delas estiver descoberto;
  * - luzes só saem se o ponto delas estiver descoberto;
  * - identificadores são opacos (um resumo do original com um sal da sessão), sem ordem nem contagem.
  */
 import { novoId } from './mapa';
+import { contornoDaPeca } from './pecas';
 import type { Mapa, Miniatura, Ponto } from './tipos';
 import type {
   CenaJogadores,
   LuzVista,
   MiniaturaVista,
+  PecaVista,
   PortaVista,
   TrechoDeParede,
 } from '../shared/protocolo';
@@ -122,6 +125,24 @@ export function filtrarParaJogadores(e: EntradaDoFiltro): CenaJogadores {
     });
   }
 
+  const pecas: PecaVista[] = [];
+  for (const p of mapa.pecas) {
+    if (p.andar !== 0) continue;
+    const pontos = [[p.x, p.y] as const, ...contornoDaPeca(p)];
+    if (!pontos.some(([x, y]) => descoberto(x, y))) continue;
+    const v: PecaVista = {
+      id: idOpaco(sal, 'c', p.id),
+      modelo: p.modelo,
+      x: p.x,
+      y: p.y,
+      giro: p.giro,
+      escala: p.escala,
+    };
+    if (p.largura !== undefined) v.largura = p.largura;
+    if (p.profundidade !== undefined) v.profundidade = p.profundidade;
+    pecas.push(v);
+  }
+
   const luzes: LuzVista[] = mapa.luzes
     .filter((l) => l.andar === 0 && l.acesa && descoberto(l.x, l.y))
     .map((l) => ({
@@ -143,6 +164,7 @@ export function filtrarParaJogadores(e: EntradaDoFiltro): CenaJogadores {
     paredes,
     portas,
     miniaturas,
+    pecas,
     luzes,
     escuridaoAtiva: e.escuridaoAtiva,
     corte: e.corte,

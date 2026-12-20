@@ -55,7 +55,7 @@ function mapaDaTela(c: CenaJogadores): Mapa {
       : null,
     paredes: c.paredes.map((p) => ({ ...p, material: 'pedra', andar: 0 })),
     portas: c.portas.map((p): Porta => ({ ...p, trancada: false, secreta: false, andar: 0 })),
-    pecas: [],
+    pecas: (c.pecas ?? []).map((p) => ({ ...p, bloqueiaVisao: false, andar: 0 })),
     luzes: c.luzes.map((l) => ({ ...l, acesa: true, andar: 0 })),
     miniaturas: c.miniaturas.map((t) => ({
       id: t.id,

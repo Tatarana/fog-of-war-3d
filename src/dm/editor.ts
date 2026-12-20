@@ -1,5 +1,6 @@
 /**
- * Ferramentas do mestre: selecionar, parede, sala e porta (parte 1b); miniatura e névoa (parte 1c).
+ * Ferramentas do mestre: selecionar, parede, sala e porta (parte 1b); miniatura e névoa (parte 1c); peça
+ * (etapa 3c).
  * As regras de edição ficam no motor (`motor/edicao.ts` e `motor/miniaturas.ts`); aqui só ficam o cursor,
  * as guias e o painel.
  */
@@ -28,7 +29,22 @@ import {
   centroDoQuadrado,
   miniaturaEm,
   novaMiniatura,
+  CATALOGO,
+  ESCALA_MAXIMA,
+  ESCALA_MINIMA,
+  MODELO_PADRAO,
+  adicionarPeca,
+  apagarPeca,
+  atualizarPeca,
+  contornoDaPeca,
+  duplicarPeca,
+  encaixarNoGrid,
+  girarPeca,
+  modeloDaPeca,
+  novaPeca,
+  pecaEm,
   type Mapa,
+  type Peca,
   type Miniatura,
   type Ponto,
   type RefPonta,
@@ -39,9 +55,10 @@ import {
 } from '../motor';
 import type { Guias, Mesa3D } from './mesa3d';
 
-export type Ferramenta = 'selecionar' | 'parede' | 'sala' | 'porta' | 'miniatura' | 'nevoa';
+export type Ferramenta =
+  'selecionar' | 'parede' | 'sala' | 'porta' | 'miniatura' | 'peca' | 'nevoa';
 
-type TipoSelecionavel = TipoElemento | 'miniatura';
+type TipoSelecionavel = TipoElemento | 'miniatura' | 'peca';
 
 /** O que o editor precisa do resto do aplicativo. */
 export interface ContextoEditor {
@@ -88,6 +105,7 @@ const DICAS: Record<Ferramenta, string> = {
     'Clique sobre uma parede para pôr uma porta ou janela. Clique numa porta para abri-la ou fechá-la.',
   miniatura:
     'Clique num quadrado vazio para pôr uma miniatura. Arraste uma miniatura para movê-la; a névoa se abre conforme o que os jogadores veem.',
+  peca: 'Escolha a peça e clique no mapa para colocá-la. Arraste uma peça para movê-la; Q e E giram (com Shift, de 45 em 45°).',
   nevoa: 'Arraste para revelar. Com Shift, arraste para cobrir de novo.',
 };
 
@@ -97,6 +115,7 @@ const NOMES_FERRAMENTA: Record<Ferramenta, string> = {
   sala: 'Sala',
   porta: 'Porta',
   miniatura: 'Miniatura',
+  peca: 'Peça',
   nevoa: 'Névoa',
 };
 
@@ -104,6 +123,9 @@ export class Editor {
   ferramenta: Ferramenta = 'selecionar';
   tipoPorta: TipoPorta = 'madeira';
   ladoMiniatura: Miniatura['lado'] = 'jogador';
+  /** Modelo e giro da próxima peça colocada. */
+  modeloPeca = MODELO_PADRAO.id;
+  giroPeca = 0;
   /** Raio do pincel de névoa, em quadrados. */
   raioPincel = 1.5;
   imaNoGrid = true;
@@ -115,6 +137,8 @@ export class Editor {
   private cursor: XY | null = null;
   private arrasto: { refs: RefPonta[]; antes: Mapa; atual: Mapa } | null = null;
   private arrastoMini: { id: string; antes: Mapa; atual: Mapa; de: XY } | null = null;
+  /** Arrasto de peça; `pega` é a distância do cursor ao centro, para a peça não pular. */
+  private arrastoPeca: { id: string; antes: Mapa; atual: Mapa; pega: XY } | null = null;
   private pintura: { revelar: boolean; ultimo: XY } | null = null;
 
   constructor(
@@ -131,7 +155,7 @@ export class Editor {
   }
 
   get arrastando(): boolean {
-    return !!this.arrasto || !!this.arrastoMini || !!this.pintura;
+    return !!this.arrasto || !!this.arrastoMini || !!this.arrastoPeca || !!this.pintura;
   }
 
   escolher(f: Ferramenta): void {
@@ -145,12 +169,15 @@ export class Editor {
 
   /** Cancela o traçado em andamento. Devolve `true` se havia algo para cancelar. */
   cancelar(): boolean {
-    const havia = this.pontos.length > 0 || !!this.arrasto || !!this.arrastoMini;
+    const havia =
+      this.pontos.length > 0 || !!this.arrasto || !!this.arrastoMini || !!this.arrastoPeca;
     if (this.arrasto) this.ctx.previsualizar(this.arrasto.antes);
     if (this.arrastoMini) this.ctx.previsualizar(this.arrastoMini.antes);
+    if (this.arrastoPeca) this.ctx.previsualizar(this.arrastoPeca.antes);
     this.pontos = [];
     this.arrasto = null;
     this.arrastoMini = null;
+    this.arrastoPeca = null;
     this.pintura = null;
     this.atualizar();
     return havia;
@@ -168,6 +195,7 @@ export class Editor {
     this.cursor = this.ctx.mesa.pontoNoChao(clienteX, clienteY);
     if (this.arrasto && this.cursor) this.arrastarPara(this.cursor);
     if (this.arrastoMini && this.cursor) this.arrastarMiniatura(this.cursor);
+    if (this.arrastoPeca && this.cursor) this.arrastarPeca(this.cursor);
     if (this.pintura && this.cursor) this.pintarAte(this.cursor);
     this.atualizar(clienteX, clienteY);
   }
@@ -187,11 +215,27 @@ export class Editor {
       this.ctx.pintarNevoa(p, this.raioPincel, !shift);
       return true;
     }
-    if (this.ferramenta !== 'selecionar' && this.ferramenta !== 'miniatura') return false;
-    const mini = this.miniaturaSob(mapa, p, clienteX, clienteY);
+    if (
+      this.ferramenta !== 'selecionar' &&
+      this.ferramenta !== 'miniatura' &&
+      this.ferramenta !== 'peca'
+    )
+      return false;
+    const mini = this.ferramenta !== 'peca' ? this.miniaturaSob(mapa, p, clienteX, clienteY) : null;
     if (mini) {
       this.arrastoMini = { id: mini.id, antes: mapa, atual: mapa, de: { x: mini.x, y: mini.y } };
       this.selecao = { tipo: 'miniatura', id: mini.id };
+      return true;
+    }
+    const peca = this.ferramenta !== 'miniatura' ? this.pecaSob(mapa, p, clienteX, clienteY) : null;
+    if (peca) {
+      this.arrastoPeca = {
+        id: peca.id,
+        antes: mapa,
+        atual: mapa,
+        pega: { x: p.x - peca.x, y: p.y - peca.y },
+      };
+      this.selecao = { tipo: 'peca', id: peca.id };
       return true;
     }
     if (this.ferramenta !== 'selecionar') return false;
@@ -205,6 +249,15 @@ export class Editor {
   soltar(): void {
     if (this.pintura) {
       this.pintura = null;
+      this.atualizar();
+      return;
+    }
+    const ap = this.arrastoPeca;
+    if (ap) {
+      this.arrastoPeca = null;
+      const peca = ap.atual.pecas.find((q) => q.id === ap.id);
+      if (ap.atual !== ap.antes && peca)
+        this.ctx.alterar(ap.atual, `Peça movida: ${modeloDaPeca(peca.modelo).nome}.`, ap.antes);
       this.atualizar();
       return;
     }
@@ -240,6 +293,7 @@ export class Editor {
     else if (this.ferramenta === 'sala') this.clicarSala(mapa, p);
     else if (this.ferramenta === 'porta') this.clicarPorta(mapa, p, clienteX, clienteY);
     else if (this.ferramenta === 'miniatura') this.clicarMiniatura(mapa, p, clienteX, clienteY);
+    else if (this.ferramenta === 'peca') this.clicarPeca(mapa, p, clienteX, clienteY);
     this.atualizar(clienteX, clienteY);
   }
 
@@ -285,6 +339,19 @@ export class Editor {
       this.apagarSelecao();
       return true;
     }
+    // Na ferramenta Peça, Q e E giram a peça; fora dela, giram a câmera.
+    if ((k === 'q' || k === 'e') && this.ferramenta === 'peca') {
+      const graus = (k === 'q' ? -1 : 1) * (e.shiftKey ? 45 : 90);
+      const s = this.selecao;
+      if (s && 'tipo' in s && s.tipo === 'peca') {
+        this.ctx.alterar(girarPeca(mapa, s.id, graus), 'Peça girada.');
+        return true;
+      }
+      this.giroPeca = (((this.giroPeca + graus) % 360) + 360) % 360;
+      this.ctx.status(`Próxima peça: giro de ${this.giroPeca}°.`);
+      this.atualizar();
+      return true;
+    }
     if (k === 'o' && this.selecao && 'tipo' in this.selecao && this.selecao.tipo === 'porta') {
       this.ctx.alterar(alternarPorta(mapa, this.selecao.id), 'Porta aberta ou fechada.');
       return true;
@@ -295,6 +362,7 @@ export class Editor {
       r: 'sala',
       d: 'porta',
       m: 'miniatura',
+      p: 'peca',
       n: 'nevoa',
     };
     const f = atalhos[k];
@@ -311,6 +379,11 @@ export class Editor {
     const mini = this.miniaturaSob(mapa, p, cx, cy);
     if (mini) {
       this.selecao = { tipo: 'miniatura', id: mini.id };
+      return;
+    }
+    const peca = this.pecaSob(mapa, p, cx, cy);
+    if (peca) {
+      this.selecao = { tipo: 'peca', id: peca.id };
       return;
     }
     const ponta = pontaMaisProxima(mapa, p, this.raio());
@@ -418,6 +491,14 @@ export class Editor {
       this.ctx.alterar(m, 'Canto apagado.');
       return;
     }
+    if (s.tipo === 'peca') {
+      const peca = mapa.pecas.find((q) => q.id === s.id);
+      this.ctx.alterar(
+        apagarPeca(mapa, s.id),
+        `Peça retirada: ${peca ? modeloDaPeca(peca.modelo).nome : 'sem nome'}.`,
+      );
+      return;
+    }
     if (s.tipo === 'miniatura') {
       const t = mapa.miniaturas.find((q) => q.id === s.id);
       this.ctx.alterar(
@@ -442,6 +523,47 @@ export class Editor {
     const t = novaMiniatura(mapa, this.ladoMiniatura, lugar);
     this.selecao = { tipo: 'miniatura', id: t.id };
     this.ctx.alterar(adicionarMiniatura(mapa, t), `Miniatura colocada: ${t.nome}.`);
+  }
+
+  private clicarPeca(mapa: Mapa, p: XY, cx: number, cy: number): void {
+    const existente = this.pecaSob(mapa, p, cx, cy);
+    if (existente) {
+      this.selecao = { tipo: 'peca', id: existente.id };
+      return;
+    }
+    const peca = this.pecaProvisoria(p);
+    this.selecao = { tipo: 'peca', id: peca.id };
+    this.ctx.alterar(
+      adicionarPeca(mapa, peca),
+      `Peça colocada: ${modeloDaPeca(peca.modelo).nome}.`,
+    );
+  }
+
+  /** A próxima peça, no ponto (encaixada no grid com o ímã ligado). */
+  private pecaProvisoria(p: XY): Peca {
+    const base = novaPeca(this.modeloPeca, p, this.giroPeca);
+    const lugar = this.imaNoGrid && !this.semIma ? encaixarNoGrid(base, p) : p;
+    return { ...base, x: lugar.x, y: lugar.y };
+  }
+
+  private arrastarPeca(p: XY): void {
+    const a = this.arrastoPeca;
+    if (!a) return;
+    const peca = a.antes.pecas.find((q) => q.id === a.id);
+    if (!peca) return;
+    const alvo = { x: p.x - a.pega.x, y: p.y - a.pega.y };
+    const lugar = this.imaNoGrid && !this.semIma ? encaixarNoGrid(peca, alvo) : alvo;
+    if (lugar.x === peca.x && lugar.y === peca.y && a.atual === a.antes) return;
+    a.atual = atualizarPeca(a.antes, a.id, lugar);
+    this.ctx.previsualizar(a.atual);
+  }
+
+  /** Peça sob o cursor: primeiro pelo 3D (acerta o corpo da peça), depois pela base. */
+  private pecaSob(mapa: Mapa, p: XY, cx: number, cy: number): Peca | null {
+    const hit = this.ctx.mesa.objetoSob(cx, cy);
+    if (hit?.tipo === 'peca') return mapa.pecas.find((q) => q.id === hit.id) ?? null;
+    if (hit?.tipo === 'miniatura') return null;
+    return pecaEm(mapa, p, this.raio() * 0.3);
   }
 
   private arrastarMiniatura(p: XY): void {
@@ -500,7 +622,8 @@ export class Editor {
     cy: number,
   ): { tipo: TipoElemento; id: string; ponto: XY } | null {
     const hit = this.ctx.mesa.objetoSob(cx, cy);
-    if (hit && hit.tipo !== 'miniatura') return { tipo: hit.tipo, id: hit.id, ponto: hit.ponto };
+    if (hit && (hit.tipo === 'parede' || hit.tipo === 'porta'))
+      return { tipo: hit.tipo, id: hit.id, ponto: hit.ponto };
     const el = elementoMaisProximo(mapa, p, this.raio());
     return el ? { tipo: el.tipo, id: el.id, ponto: p } : null;
   }
@@ -521,6 +644,7 @@ export class Editor {
     const guias: Guias = { linhas: [], marcas: [] };
     let sobre: { tipo: TipoElemento; id: string } | null = null;
     let miniSobre: string | null = null;
+    let pecaSobre: string | null = null;
 
     if (mapa && this.cursor && !this.arrasto) {
       const c = this.cursor;
@@ -551,7 +675,12 @@ export class Editor {
         temCursorNaTela
       ) {
         const mini = this.miniaturaSob(mapa, c, clienteX, clienteY);
+        const peca =
+          !mini && this.ferramenta === 'selecionar'
+            ? this.pecaSob(mapa, c, clienteX, clienteY)
+            : null;
         if (mini) miniSobre = mini.id;
+        else if (peca) pecaSobre = peca.id;
         else if (this.ferramenta === 'selecionar') {
           const ponta = pontaMaisProxima(mapa, c, this.raio());
           if (ponta) guias.marcas.push({ p: paraXY(ponta.ponto), cor: COR_PONTA });
@@ -563,6 +692,14 @@ export class Editor {
           const lugar = this.semIma ? c : centroDoQuadrado(c, 1);
           guias.marcas.push({ p: lugar, raio: 0.45 });
         }
+      } else if (this.ferramenta === 'peca' && temCursorNaTela) {
+        const peca = this.arrastoPeca ? null : this.pecaSob(mapa, c, clienteX, clienteY);
+        if (peca) pecaSobre = peca.id;
+        else if (!this.arrastoPeca)
+          guias.linhas.push({
+            pontos: contornoDaPeca(this.pecaProvisoria(c)).map(paraXY),
+            fechar: true,
+          });
       } else if (this.ferramenta === 'nevoa') {
         // Contorno do pincel.
         const n = 40;
@@ -581,9 +718,11 @@ export class Editor {
     const s = this.selecao;
     let destaque: { tipo: TipoElemento; id: string } | null = null;
     let miniSelecionada: string | null = null;
+    let pecaSelecionada: string | null = null;
     if (mapa && s) {
       if ('ponto' in s) guias.marcas.push({ p: paraXY(s.ponto), raio: 0.22 });
       else if (s.tipo === 'miniatura') miniSelecionada = s.id;
+      else if (s.tipo === 'peca') pecaSelecionada = s.id;
       else {
         destaque = { tipo: s.tipo, id: s.id };
         for (const q of pontasDoElemento(mapa, s.tipo, s.id))
@@ -598,23 +737,31 @@ export class Editor {
     mesa.mostrarGuias(guias);
     mesa.destacar(destaque, sobre);
     this.ctx.destacarMiniaturas(miniSelecionada, miniSobre);
+    mesa.definirPecas(pecaSelecionada, pecaSobre);
     this.desenharPainel(mapa);
   }
 
   /** O painel só é refeito quando muda o que ele mostra (refazer a cada movimento do mouse tiraria o foco). */
-  private painelDe: { mapa: Mapa | null; selecao: Selecao; ferramenta: Ferramenta } | null = null;
+  private painelDe: {
+    mapa: Mapa | null;
+    selecao: Selecao;
+    ferramenta: Ferramenta;
+    proxima: string;
+  } | null = null;
 
   private desenharPainel(mapa: Mapa | null): void {
     const s = this.selecao;
     const antes = this.painelDe;
+    const proxima = `${this.modeloPeca}|${this.giroPeca}`;
     if (
       antes &&
       antes.mapa === mapa &&
       antes.ferramenta === this.ferramenta &&
+      antes.proxima === proxima &&
       JSON.stringify(antes.selecao) === JSON.stringify(s)
     )
       return;
-    this.painelDe = { mapa, selecao: s, ferramenta: this.ferramenta };
+    this.painelDe = { mapa, selecao: s, ferramenta: this.ferramenta, proxima };
     const p = this.painel;
     p.replaceChildren();
     const titulo = (t: string): void => {
@@ -644,6 +791,10 @@ export class Editor {
       texto(this.dica);
       if (this.ferramenta === 'porta') p.append(this.campoTipoPorta());
       if (this.ferramenta === 'miniatura') p.append(this.campoLado());
+      if (this.ferramenta === 'peca') {
+        p.append(this.campoModelo());
+        texto(`Giro da próxima peça: ${this.giroPeca}° (Q e E giram).`);
+      }
       if (this.ferramenta === 'nevoa') {
         p.append(
           campoNumero('Raio do pincel (quadrados)', this.raioPincel, 0.25, 10, 0.25, (v) => {
@@ -661,7 +812,7 @@ export class Editor {
       }
       if (mapa)
         texto(
-          `${mapa.paredes.length} paredes e ${mapa.portas.length} portas neste mapa.`,
+          `${mapa.paredes.length} paredes, ${mapa.portas.length} portas e ${mapa.pecas.length} peças neste mapa.`,
           'contagem',
         );
       return;
@@ -683,6 +834,60 @@ export class Editor {
       );
       botao('Apagar', () => this.apagarSelecao());
       p.append(acoes);
+      return;
+    }
+
+    if (s.tipo === 'peca') {
+      const peca = mapa.pecas.find((q) => q.id === s.id);
+      if (!peca) return;
+      const mudar = (m: Partial<Peca>, msg = 'Peça alterada.'): void =>
+        this.ctx.alterar(atualizarPeca(mapa, peca.id, m), msg);
+      titulo(modeloDaPeca(peca.modelo).nome);
+      p.append(
+        this.campoModelo(peca.modelo, (modelo) => {
+          // Trocar o modelo devolve as medidas do catálogo e a regra de visão do modelo novo.
+          const novo = modeloDaPeca(modelo);
+          const resto = { ...peca, modelo, bloqueiaVisao: novo.bloqueiaVisao };
+          delete resto.largura;
+          delete resto.profundidade;
+          this.ctx.alterar(
+            { ...mapa, pecas: mapa.pecas.map((q) => (q.id === peca.id ? resto : q)) },
+            `Peça trocada por ${novo.nome}.`,
+          );
+        }),
+        campoNumero('Giro (graus)', peca.giro, 0, 359, 15, (v) =>
+          mudar({ giro: v }, 'Peça girada.'),
+        ),
+        campoNumero('Escala', peca.escala, ESCALA_MINIMA, ESCALA_MAXIMA, 0.25, (v) =>
+          mudar({ escala: v }, 'Escala alterada.'),
+        ),
+      );
+      const l = document.createElement('label');
+      l.className = 'alternar linha-marcar';
+      const c = document.createElement('input');
+      c.type = 'checkbox';
+      c.checked = peca.bloqueiaVisao;
+      c.addEventListener('change', () =>
+        mudar(
+          { bloqueiaVisao: c.checked },
+          c.checked ? 'A peça bloqueia a visão.' : 'A peça deixa ver por cima.',
+        ),
+      );
+      l.append(c, ' Bloqueia a visão e a luz');
+      p.append(l);
+      botao('↺ 90°', () => this.ctx.alterar(girarPeca(mapa, peca.id, -90), 'Peça girada.'));
+      botao('↻ 90°', () => this.ctx.alterar(girarPeca(mapa, peca.id, 90), 'Peça girada.'));
+      botao('Duplicar', () => {
+        const d = duplicarPeca(mapa, peca.id);
+        if (!d) return;
+        this.selecao = { tipo: 'peca', id: d.pecaId };
+        this.ctx.alterar(d.mapa, 'Peça duplicada.');
+      });
+      botao('Retirar do mapa', () => this.apagarSelecao());
+      p.append(acoes);
+      texto(
+        'Arraste para mover. Na ferramenta Peça, Q e E giram de 90 em 90° (com Shift, 45°). Delete retira.',
+      );
       return;
     }
 
@@ -838,6 +1043,30 @@ export class Editor {
       const v = sel.value as Miniatura['lado'];
       if (mudar) mudar(v);
       else this.ladoMiniatura = v;
+    });
+    l.append(nome, sel);
+    return l;
+  }
+
+  private campoModelo(valor: string = this.modeloPeca, mudar?: (m: string) => void): HTMLElement {
+    const l = document.createElement('label');
+    l.className = 'linha';
+    const nome = document.createElement('span');
+    nome.textContent = 'Peça';
+    const sel = document.createElement('select');
+    for (const m of CATALOGO) {
+      const o = document.createElement('option');
+      o.value = m.id;
+      o.textContent = m.nome;
+      o.selected = m.id === valor;
+      sel.append(o);
+    }
+    sel.addEventListener('change', () => {
+      if (mudar) mudar(sel.value);
+      else {
+        this.modeloPeca = sel.value;
+        this.atualizar();
+      }
     });
     l.append(nome, sel);
     return l;

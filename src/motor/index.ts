@@ -17,3 +17,4 @@ export * from './leitura/revisao';
 export * from './piso-desenhado';
 export * from './temas';
 export * from './importar-fow';
+export * from './pecas';

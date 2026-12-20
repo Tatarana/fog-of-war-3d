@@ -198,8 +198,10 @@ A etapa 3 também vai em partes:
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | 3a    | Criar um mapa em branco, pintar o piso (pincel ou ferramenta Sala), levantar as paredes pela borda e mudar o tamanho. **Feita**      |
 | 3b    | Trocar o tema (masmorra, taverna, caverna): muda o piso desenhado e a cor das paredes, sem refazer o mapa; a TV acompanha. **Feita** |
-| 3c    | Colocar, girar e escalar peças (móveis e objetos) do catálogo                                                                        |
+| 3c    | Colocar, mover, girar e escalar peças (móveis e objetos) do catálogo; as que bloqueiam a visão cortam a visão e a luz. **Feita**     |
 | 3d    | Tochas e luzes com sombra em 3D                                                                                                      |
+
+O catálogo (`motor/pecas.ts`) tem 17 modelos, de mesa e baú a estante, coluna e estátua, cada um com base (retângulo ou círculo), medidas e se bloqueia a visão. A base serve para clicar, para encaixar no grid (a peça fica no meio do bloco de quadrados que ocupa) e, nas que bloqueiam, para cortar a visão e a luz como uma parede em volta. Em 3D (`dm/pecas3d.ts`), cada modelo é montado com formas simples, sob a mesma névoa das paredes; a TV recebe só as peças com algum ponto descoberto, sem a regra de visão. Modelos detalhados podem substituir as formas depois, sem mudar o mapa.
 
 No mapa em branco, o piso fica no próprio mapa como um mapa de bits (um bit por quadrado, `pisoDesenhado`) e vira, na hora, uma imagem no estilo do tema. Assim a mesa, a névoa, o salvamento e a TV tratam o mapa em branco como um mapa de imagem.
 
@@ -243,7 +245,7 @@ Um mapa do fog-of-war 2D (cloud ou v1) vira mapa 3D de dois jeitos:
 - **Abrir em 3D**, botão no editor do cloud: abre o 3D numa aba nova (`/?de=fow`). O 3D avisa que está pronto e o cloud responde com o `.nevoa` do mapa aberto, pelo navegador (`postMessage`). O cloud só entrega à origem do 3D e à aba que ele abriu; o 3D só aceita da aba que o abriu e da origem do cloud (`localhost:5173` no ambiente local, o endereço de produção no ar). Nenhum servidor participa e os bancos continuam separados. O arquivo recebido fica guardado no aparelho até ser importado, porque o login com o Google recarrega a página e corta a ligação com a aba do cloud.
 - **Importar do fog-of-war (.nevoa)**, na lista de mapas, ou arrastar o arquivo para a janela: aceita também o "Exportar todos".
 
-A conversão (`motor/importar-fow.ts`) usa o grid calibrado no fog-of-war (sem ele, a leitura da imagem; sem leitura, o mestre alinha depois). Paredes e portas vão como estão; colunas e blocos viram paredes em volta, até haver peças que bloqueiam a visão; luzes, notas, criaturas e jogadores mantêm o estado; a névoa e a memória vão para o retângulo da imagem. As fotos dos tokens ainda não vêm: as miniaturas chegam como peões coloridos até a etapa 5.
+A conversão (`motor/importar-fow.ts`) usa o grid calibrado no fog-of-war (sem ele, a leitura da imagem; sem leitura, o mestre alinha depois). Paredes e portas vão como estão; colunas e blocos viram as peças Coluna e Bloco de pedra, com as medidas de cada um, bloqueando a visão; luzes, notas, criaturas e jogadores mantêm o estado; a névoa e a memória vão para o retângulo da imagem. As fotos dos tokens ainda não vêm: as miniaturas chegam como peões coloridos até a etapa 5.
 
 ### Backlog
 

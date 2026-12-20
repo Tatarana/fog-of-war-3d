@@ -71,8 +71,8 @@ describe('importar do fog-of-war', () => {
     expect(mapa.nome).toBe('Cripta');
     expect(mapa.largura).toBe(20);
     expect(mapa.altura).toBe(10);
-    // 1 parede + 8 lados da coluna + 4 do bloco; o segmento de tamanho zero some.
-    expect(mapa.paredes).toHaveLength(13);
+    // O segmento de tamanho zero some; colunas e blocos viram peças.
+    expect(mapa.paredes).toHaveLength(1);
     expect(mapa.paredes[0]).toMatchObject({ a: [0, 0], b: [10, 0], andar: 0 });
     expect(mapa.portas).toHaveLength(2);
     expect(mapa.portas[0]).toMatchObject({ a: [10, 0], b: [10, 2], aberta: true, tipo: 'madeira' });
@@ -80,8 +80,24 @@ describe('importar do fog-of-war', () => {
     expect(contagem).toMatchObject({ portas: 2, objetos: 2, luzes: 1, notas: 2 });
   });
 
-  it('colunas e blocos viram contornos que bloqueiam a visão', () => {
+  it('colunas e blocos viram peças que bloqueiam a visão', () => {
     const { mapa } = converterDoFow(estado(), 'Cripta', piso());
+    expect(mapa.pecas).toHaveLength(2);
+    expect(mapa.pecas[0]).toMatchObject({
+      modelo: 'coluna',
+      x: 5,
+      y: 5,
+      largura: 1,
+      profundidade: 1,
+    });
+    expect(mapa.pecas[1]).toMatchObject({
+      modelo: 'bloco',
+      x: 7,
+      y: 5,
+      largura: 2,
+      profundidade: 2,
+    });
+    expect(mapa.pecas.every((p) => p.bloqueiaVisao)).toBe(true);
     const segs = bloqueadoresDoMapa(mapa);
     // Coluna centrada em (5, 5) com raio 0,5: a linha que a atravessa é bloqueada.
     expect(linhaBloqueada(3, 5, 7, 5, segs)).toBe(true);

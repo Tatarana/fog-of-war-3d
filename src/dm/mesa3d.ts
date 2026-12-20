@@ -8,8 +8,9 @@ import type { ModoCorte } from './corte';
 import { CamadaDeMiniaturas, type OpcoesMiniaturas } from './miniaturas3d';
 import { aplicarNevoa, type UniformsNevoa } from './nevoa';
 import { CamadaDeParedes, type Destaque } from './paredes3d';
+import { CamadaDePecas } from './pecas3d';
 
-export type TipoObjeto = 'parede' | 'porta' | 'miniatura';
+export type TipoObjeto = 'parede' | 'porta' | 'miniatura' | 'peca';
 import {
   AZIMUTE_INICIAL,
   PASSO_DE_GIRO,
@@ -76,6 +77,9 @@ export class Mesa3D {
   private readonly guias = new THREE.Group();
   readonly paredes = new CamadaDeParedes();
   readonly miniaturas = new CamadaDeMiniaturas();
+  readonly pecas = new CamadaDePecas();
+  private pecaSelecionada: string | null = null;
+  private pecaSobre: string | null = null;
   private uniformsNevoa: UniformsNevoa | null = null;
   private _comoJogadores = false;
   private opMiniaturas: OpcoesMiniaturas = {
@@ -103,7 +107,7 @@ export class Mesa3D {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setClearColor(COR_FUNDO);
     recipiente.appendChild(this.renderer.domElement);
-    this.cena.add(this.guias, this.paredes.grupo, this.miniaturas.grupo);
+    this.cena.add(this.guias, this.paredes.grupo, this.miniaturas.grupo, this.pecas.grupo);
     // Luz para as paredes e portas (o piso é a própria imagem, sem sombreamento).
     this.cena.add(new THREE.HemisphereLight(0xdfe6ff, 0x3a3328, 1.6));
     const sol = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -157,6 +161,7 @@ export class Mesa3D {
     this.mapa = mapa;
     this.paredes.montar(mapa, this.selecao, this.sobre, this._comoJogadores);
     this.miniaturas.montar(mapa, this.opMiniaturas);
+    this.pecas.montar(mapa, this.pecaSelecionada, this.pecaSobre, this._comoJogadores);
     this.limites = mapa.piso
       ? limitesDaImagem(mapa.piso)
       : { x0: 0, y0: 0, x1: mapa.largura, y1: mapa.altura };
@@ -315,6 +320,7 @@ export class Mesa3D {
   usarNevoa(u: UniformsNevoa): void {
     this.uniformsNevoa = u;
     this.paredes.aplicarNevoa(u);
+    this.pecas.aplicarNevoa(u);
     if (this.piso) aplicarNevoa(this.piso.material as THREE.Material, u);
     this.pedirDesenho();
   }
@@ -345,18 +351,31 @@ export class Mesa3D {
     this.pedirDesenho();
   }
 
+  /** Peça selecionada e peça sob o cursor (contorno no chão). */
+  definirPecas(selecionada: string | null, sobre: string | null): void {
+    if (selecionada === this.pecaSelecionada && sobre === this.pecaSobre) return;
+    this.pecaSelecionada = selecionada;
+    this.pecaSobre = sobre;
+    if (this.mapa) this.pecas.montar(this.mapa, selecionada, sobre, this._comoJogadores);
+    this.pedirDesenho();
+  }
+
   definirModoCorte(m: ModoCorte): void {
     this.paredes.definirModo(m);
     this.pedirDesenho();
   }
 
-  /** Parede ou porta sob o cursor, com o ponto atingido projetado no chão (em quadrados). */
+  /** Miniatura, peça, parede ou porta sob o cursor, com o ponto atingido projetado no chão (em quadrados). */
   objetoSob(
     clienteX: number,
     clienteY: number,
   ): { tipo: TipoObjeto; id: string; ponto: XY } | null {
     this.raioDoCursor(clienteX, clienteY);
-    const alvos = [...this.miniaturas.grupo.children, ...this.paredes.grupo.children];
+    const alvos = [
+      ...this.miniaturas.grupo.children,
+      ...this.pecas.grupo.children,
+      ...this.paredes.grupo.children,
+    ];
     for (const hit of this.raycaster.intersectObjects(alvos, true)) {
       if (!hit.object.visible) continue;
       const d = hit.object.userData as { tipo?: TipoObjeto; id?: string };

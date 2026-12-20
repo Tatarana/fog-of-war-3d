@@ -13,6 +13,7 @@ import {
 import { distanciaAoSegmento } from './geometria';
 import { realinhar } from './mapa';
 import { adicionarMiniatura, novaMiniatura } from './miniaturas';
+import { adicionarPeca, novaPeca } from './pecas';
 import type { Mapa, Miniatura, XY } from './tipos';
 
 /** Grid pintado na imagem: 48 px por quadrado, começando deslocado. */
@@ -57,13 +58,33 @@ const MINIATURAS: readonly (readonly [
   ['criatura', 'Esqueleto', 6.5, 16.5, { sangueFrio: true }],
 ];
 
+/** Móveis da masmorra: modelo, centro (em quadrados) e giro. */
+const PECAS: readonly (readonly [modelo: string, x: number, y: number, giro: number])[] = [
+  ['mesa', 8, 3.5, 90],
+  ['cadeira', 7.25, 3.5, 270],
+  ['bau', 2.5, 2.5, 0],
+  ['mesa', 20.5, 3, 0],
+  ['cadeira', 20, 3.75, 180],
+  ['cadeira', 21, 3.75, 180],
+  ['barril', 24.5, 1.5, 0],
+  ['barril', 24.5, 2.5, 0],
+  ['caixote', 23.5, 1.5, 0],
+  ['estante', 18, 9.25, 180],
+  ['sarcofago', 9.5, 16.5, 0],
+  ['coluna', 4, 15, 0],
+  ['coluna', 4, 18, 0],
+  ['braseiro', 25.5, 12.5, 0],
+  ['bau', 25.5, 20.5, 0],
+  ['entulho', 20, 19.5, 0],
+];
+
 function paredesNoPonto(m: Mapa, p: XY): Mapa['paredes'] {
   return m.paredes.filter((w) => distanciaAoSegmento(p, w.a, w.b) < 1e-6);
 }
 
 /**
  * Monta a masmorra sobre um mapa recém-criado com a imagem de exemplo: alinha o grid, levanta as paredes,
- * abre as portas e põe as miniaturas.
+ * abre as portas e põe os móveis e as miniaturas.
  */
 export function montarMasmorraDeExemplo(mapa: Mapa): Mapa {
   let m = realinhar(mapa, EXEMPLO_ALINHAMENTO);
@@ -90,6 +111,8 @@ export function montarMasmorraDeExemplo(mapa: Mapa): Mapa {
       if (w3) m = apagar(m, 'parede', w3.id);
     }
   }
+
+  for (const [modelo, x, y, giro] of PECAS) m = adicionarPeca(m, novaPeca(modelo, { x, y }, giro));
 
   for (const [lado, nome, x, y, extra] of MINIATURAS)
     m = adicionarMiniatura(m, { ...novaMiniatura(m, lado, { x, y }), nome, ...extra });

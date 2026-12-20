@@ -85,6 +85,9 @@ export interface Peca {
   /** Giro em graus. */
   giro: number;
   escala: number;
+  /** Medidas próprias da base, em quadrados, no lugar das do modelo (uma coluna ou um bloco importado). */
+  largura?: number;
+  profundidade?: number;
   bloqueiaVisao: boolean;
   andar: number;
 }
