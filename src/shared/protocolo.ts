@@ -47,6 +47,8 @@ export interface MiniaturaVista {
   y: number;
   tocha: boolean;
   cor: string;
+  /** Hash da foto da miniatura real (etapa 5); a foto vai à parte, na mensagem `fotos`. */
+  foto?: string;
 }
 
 /** Peça vista: só o que é preciso para desenhá-la. */
@@ -102,6 +104,11 @@ export interface ImagensJogadores {
   mascaras: MascarasJogadores;
 }
 
+export interface FotoDeMiniatura {
+  hash: string;
+  foto: Blob;
+}
+
 export interface CameraJogadores {
   alvoX: number;
   alvoZ: number;
@@ -114,6 +121,8 @@ export type MensagemDoMestre =
   | { tipo: 'cena'; versao: number; seq: number; cena: CenaJogadores }
   | { tipo: 'imagens'; versao: number; seq: number; imagens: ImagensJogadores | null }
   | { tipo: 'camera'; versao: number; camera: CameraJogadores; animar: boolean }
+  /** Fotos das miniaturas que acabaram de aparecer (cada uma vai uma vez por tela). */
+  | { tipo: 'fotos'; versao: number; fotos: FotoDeMiniatura[] }
   /** O mestre fechou o mapa ou a janela: a TV volta a esperar. */
   | { tipo: 'fim'; versao: number };
 

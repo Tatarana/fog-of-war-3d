@@ -169,7 +169,7 @@ Os testes do motor são portados junto com cada arquivo.
 | **2. Leitura de imagens**  | Sugestão automática de paredes e portas, revisada pelo mestre                                                                                                            | Nas imagens de exemplo, revisar é mais rápido que traçar à mão |
 | **3. Criar e detalhar**    | Mapa do zero, sem imagem; peças estilizadas, temas, tochas com sombra                                                                                                    | O mestre cria uma sala nova e troca o tema sem refazer o mapa  |
 | **4. Notebook de jogador** | Sala ao vivo e pareamento. **Feita**                                                                                                                                     | TV e notebook mostram a mesma cena                             |
-| **5. Miniatura real**      | Foto vira avatar                                                                                                                                                         | Uma miniatura fotografada é reconhecível na mesa               |
+| **5. Miniatura real**      | Foto vira avatar (versão simples). **Feita**                                                                                                                             | Uma miniatura fotografada é reconhecível na mesa               |
 
 A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é entregue em partes, cada uma testável no navegador:
 
@@ -258,7 +258,7 @@ Um mapa do fog-of-war 2D (cloud ou v1) vira mapa 3D de dois jeitos:
 - **Abrir em 3D**, botão no editor do cloud: abre o 3D numa aba nova (`/?de=fow`). O 3D avisa que está pronto e o cloud responde com o `.nevoa` do mapa aberto, pelo navegador (`postMessage`). O cloud só entrega à origem do 3D e à aba que ele abriu; o 3D só aceita da aba que o abriu e da origem do cloud (`localhost:5173` no ambiente local, o endereço de produção no ar). Nenhum servidor participa e os bancos continuam separados. O arquivo recebido fica guardado no aparelho até ser importado, porque o login com o Google recarrega a página e corta a ligação com a aba do cloud.
 - **Importar do fog-of-war (.nevoa)**, na lista de mapas, ou arrastar o arquivo para a janela: aceita também o "Exportar todos".
 
-A conversão (`motor/importar-fow.ts`) usa o grid calibrado no fog-of-war (sem ele, a leitura da imagem; sem leitura, o mestre alinha depois). Paredes e portas vão como estão; colunas e blocos viram as peças Coluna e Bloco de pedra, com as medidas de cada um, bloqueando a visão; luzes, notas, criaturas e jogadores mantêm o estado; a névoa e a memória vão para o retângulo da imagem. As fotos dos tokens ainda não vêm: as miniaturas chegam como peões coloridos até a etapa 5.
+A conversão (`motor/importar-fow.ts`) usa o grid calibrado no fog-of-war (sem ele, a leitura da imagem; sem leitura, o mestre alinha depois). Paredes e portas vão como estão; colunas e blocos viram as peças Coluna e Bloco de pedra, com as medidas de cada um, bloqueando a visão; luzes, notas, criaturas e jogadores mantêm o estado; a névoa e a memória vão para o retângulo da imagem. As fotos dos tokens dos jogadores vêm como fotos das miniaturas (etapa 5); criaturas chegam como peões coloridos.
 
 ### Backlog
 
@@ -267,10 +267,18 @@ A conversão (`motor/importar-fow.ts`) usa o grid calibrado no fog-of-war (sem e
 
 ## 8. Futuro: foto de miniatura real vira avatar
 
-1. **Versão simples:** uma foto, fundo removido, figura em pé sobre a base.
+1. **Versão simples:** uma foto, fundo removido, figura em pé sobre a base. **Feita na etapa 5** (ver abaixo).
 2. **Versão completa:** fotos da miniatura passam por um gerador de 3D por IA, que devolve um glTF. Com uma foto só, a IA inventa as costas; com várias, erra menos.
 
 A versão completa provavelmente dependerá de um serviço externo, com custo por miniatura e envio das fotos para fora. Será uma decisão à parte, com teste em miniaturas reais.
+
+### Como ficou a versão simples (etapa 5)
+
+- **Recorte** (`dm/recorte-foto.ts`), no navegador, sem serviço externo: a cor do fundo é a mediana das bordas da foto, e sai só o que está ligado à borda com cor parecida (o branco do olho da figura fica). O mestre ajusta quanto sai e vê o resultado sobre um xadrez. Uma imagem que já vem transparente fica como está. A foto é cortada na figura, reduzida a 512 px de altura e guardada em WebP (ou PNG).
+- **Guarda** (`worker/fotos.ts`): no R2 da campanha, pelo hash do conteúdo (`campanhas/{c}/fotos/{sha256}`); serve a todos os mapas. A miniatura guarda `aparencia: { tipo: 'foto', chave: hash }`.
+- **Em 3D** (`dm/miniaturas3d.ts`): a figura fica em pé sobre uma base escura, sempre de frente para a câmera; na vista de cima, deita, para não virar um risco. Recebe luz, faz sombra e tem um pouco de brilho próprio, para ser reconhecível no escuro.
+- **TV e notebook:** a cena leva só o hash da foto, e só das miniaturas à vista; a foto vai uma vez por tela, numa mensagem à parte (`fotos`), em binário pela rede.
+- **Import do fog-of-war 2D:** as fotos dos tokens dos jogadores viram fotos das miniaturas, sem tirar fundo.
 
 ## 9. Riscos
 

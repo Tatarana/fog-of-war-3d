@@ -12,7 +12,7 @@ import {
   PING,
   PONG,
   SUBPROTOCOLO_TELA,
-  decodificarImagens,
+  decodificarBinario,
 } from '../shared/ao-vivo';
 import { VERSAO_PROTOCOLO, type MensagemDoMestre } from '../shared/protocolo';
 
@@ -167,8 +167,8 @@ export class RedeDoJogador {
   private async tratar(dados: string | ArrayBuffer): Promise<void> {
     if (dados === PONG) return;
     if (typeof dados !== 'string') {
-      const m = await decodificarImagens(dados, this.pisoAnterior);
-      this.pisoAnterior = m.imagens?.piso ?? null;
+      const m = await decodificarBinario(dados, this.pisoAnterior);
+      if (m.tipo === 'imagens') this.pisoAnterior = m.imagens?.piso ?? null;
       await this.receber(m);
       return;
     }

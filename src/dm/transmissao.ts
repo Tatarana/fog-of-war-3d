@@ -24,6 +24,8 @@ export interface FonteDaTransmissao {
   corte(): ModoCorte;
   /** Quantas luzes fazem sombra. */
   sombras(): number;
+  /** A foto de uma miniatura, pelo hash (etapa 5). */
+  foto(hash: string): Promise<Blob | null>;
   /** Câmera que a TV deve usar agora, conforme o modo escolhido pelo mestre. */
   camera(): CameraJogadores | null;
 }
@@ -40,6 +42,8 @@ export class Transmissao {
   private enviandoImagens = false;
   private imagensPendentes = false;
   private telas = 0;
+  /** Fotos já mandadas às telas abertas: cada uma vai uma vez (de novo quando uma tela entra). */
+  private readonly fotosEnviadas = new Set<string>();
 
   /** Sala ao vivo dos notebooks de jogador, se houver. */
   rede: SalaAoVivo | null = null;
@@ -72,6 +76,7 @@ export class Transmissao {
 
   /** Cena, imagens e câmera, de uma vez (quando uma TV ou um notebook acaba de entrar). */
   enviarTudo(): void {
+    this.fotosEnviadas.clear();
     this.enviarCena();
     this.agendarImagens(true);
     this.enviarCamera(false);
@@ -97,6 +102,25 @@ export class Transmissao {
     });
     cena.sombras = this.fonte.sombras();
     this.enviar({ tipo: 'cena', versao: VERSAO_PROTOCOLO, seq: ++this.seq, cena });
+    const novas = [...new Set(cena.miniaturas.flatMap((t) => (t.foto ? [t.foto] : [])))].filter(
+      (h) => !this.fotosEnviadas.has(h),
+    );
+    if (novas.length) void this.enviarFotos(novas);
+  }
+
+  /** Até a foto chegar, a tela mostra um peão no lugar. */
+  private async enviarFotos(hashes: string[]): Promise<void> {
+    for (const h of hashes) this.fotosEnviadas.add(h);
+    const fotos = (
+      await Promise.all(
+        hashes.map(async (hash) => {
+          const foto = await this.fonte.foto(hash).catch(() => null);
+          if (!foto) this.fotosEnviadas.delete(hash);
+          return foto ? { hash, foto } : null;
+        }),
+      )
+    ).filter((f): f is { hash: string; foto: Blob } => !!f);
+    if (fotos.length) this.enviar({ tipo: 'fotos', versao: VERSAO_PROTOCOLO, fotos });
   }
 
   enviarCamera(animar: boolean): void {

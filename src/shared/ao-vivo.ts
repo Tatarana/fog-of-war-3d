@@ -150,3 +150,75 @@ export async function decodificarImagens(
     },
   };
 }
+
+const MAGICA_FOTOS = 'FOTO';
+const HASH_VALIDO = /^[0-9a-f]{64}$/;
+const TIPOS_DE_FOTO = new Set(['image/webp', 'image/png']);
+
+/** Fotos das miniaturas em binário: "FOTO" + uint32 + cabeçalho JSON + as fotos, em ordem. */
+export async function codificarFotos(
+  m: Extract<MensagemDoMestre, { tipo: 'fotos' }>,
+): Promise<ArrayBuffer> {
+  const bytes = await Promise.all(
+    m.fotos.map(async (f) => new Uint8Array(await f.foto.arrayBuffer())),
+  );
+  const cab = {
+    tipo: 'fotos',
+    versao: m.versao,
+    fotos: m.fotos.map((f, i) => ({
+      hash: f.hash,
+      tipo: f.foto.type,
+      tamanho: bytes[i]!.byteLength,
+    })),
+  };
+  const json = new TextEncoder().encode(JSON.stringify(cab));
+  const saida = new Uint8Array(8 + json.byteLength + bytes.reduce((s, b) => s + b.byteLength, 0));
+  saida.set(new TextEncoder().encode(MAGICA_FOTOS), 0);
+  new DataView(saida.buffer).setUint32(4, json.byteLength);
+  saida.set(json, 8);
+  let pos = 8 + json.byteLength;
+  for (const b of bytes) {
+    saida.set(b, pos);
+    pos += b.byteLength;
+  }
+  return saida.buffer;
+}
+
+function decodificarFotos(dados: ArrayBuffer): Extract<MensagemDoMestre, { tipo: 'fotos' }> {
+  const b = new Uint8Array(dados);
+  const n = new DataView(dados).getUint32(4);
+  if (8 + n > b.byteLength) throw new MensagemInvalida('Cabeçalho cortado.');
+  let cab: { versao: number; fotos: { hash: string; tipo: string; tamanho: number }[] };
+  try {
+    cab = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n))) as typeof cab;
+  } catch {
+    throw new MensagemInvalida('Cabeçalho inválido.');
+  }
+  if (!Array.isArray(cab.fotos)) throw new MensagemInvalida('Fotos inválidas.');
+  let pos = 8 + n;
+  const fotos = cab.fotos.map((f) => {
+    if (
+      !HASH_VALIDO.test(f.hash) ||
+      !TIPOS_DE_FOTO.has(f.tipo) ||
+      !Number.isInteger(f.tamanho) ||
+      f.tamanho < 0 ||
+      pos + f.tamanho > b.byteLength
+    )
+      throw new MensagemInvalida('Foto inválida.');
+    const foto = new Blob([b.slice(pos, pos + f.tamanho)], { type: f.tipo });
+    pos += f.tamanho;
+    return { hash: f.hash, foto };
+  });
+  return { tipo: 'fotos', versao: cab.versao, fotos };
+}
+
+/** Lê uma mensagem binária da sala: imagens ou fotos. */
+export async function decodificarBinario(
+  dados: ArrayBuffer,
+  pisoAnterior: Blob | null,
+): Promise<MensagemDoMestre> {
+  const b = new Uint8Array(dados);
+  if (b.byteLength >= 8 && new TextDecoder().decode(b.subarray(0, 4)) === MAGICA_FOTOS)
+    return decodificarFotos(dados);
+  return decodificarImagens(dados, pisoAnterior);
+}

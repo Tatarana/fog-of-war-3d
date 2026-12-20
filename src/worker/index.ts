@@ -5,6 +5,7 @@
 import type { Usuario } from '../shared/api';
 import { criarCampanha, eu, verCampanha } from './campanhas';
 import { entrarDev, listarUsuariosDev } from './dev';
+import { baixarFoto, enviarFoto } from './fotos';
 import { googleConfigurado, iniciarGoogle, retornoGoogle } from './google';
 import { ErroHttp, encontrarRota, erro, json, origemPermitida, rota, type Rota } from './http';
 import {
@@ -79,6 +80,12 @@ const AUTENTICADAS: Rota<Contexto>[] = [
   ),
   rota('GET', '/api/campanhas/:id/mapas/:mapa/arquivos/:tipo', ({ env, usuario }, p) =>
     baixarArquivo(env, p['id']!, p['mapa']!, p['tipo']!, usuario),
+  ),
+  rota('PUT', '/api/campanhas/:id/fotos', ({ env, req, usuario }, p) =>
+    enviarFoto(env, req, p['id']!, usuario),
+  ),
+  rota('GET', '/api/campanhas/:id/fotos/:hash', ({ env, usuario }, p) =>
+    baixarFoto(env, p['id']!, p['hash']!, usuario),
   ),
   rota('GET', '/api/campanhas/:id/ao-vivo', ({ env, req, usuario }, p) =>
     conectarMestre(env, req, p['id']!, usuario),

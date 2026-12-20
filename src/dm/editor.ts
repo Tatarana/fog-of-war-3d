@@ -94,6 +94,10 @@ export interface ContextoEditor {
   pintarNevoa(p: XY, raio: number, revelar: boolean): void;
   /** Revela ou cobre o mapa inteiro. */
   nevoaTudo(revelar: boolean): void;
+  /** Escolhe e recorta a foto de uma miniatura real e a guarda; devolve o hash, ou `null` (etapa 5). */
+  escolherFoto(): Promise<string | null>;
+  /** Endereço da foto já carregada, para a miniatura no painel; `null` enquanto carrega. */
+  urlDaFoto(hash: string): string | null;
 }
 
 type Selecao = { tipo: TipoSelecionavel; id: string } | { ponto: Ponto } | null;
@@ -1116,14 +1120,55 @@ export class Editor {
       const cor = document.createElement('label');
       cor.className = 'linha';
       const rc = document.createElement('span');
-      rc.textContent = 'Cor';
+      rc.textContent = t.aparencia.tipo === 'foto' ? 'Cor do peão' : 'Cor';
       const ic = document.createElement('input');
       ic.type = 'color';
       ic.value = t.aparencia.tipo === 'peao' ? t.aparencia.cor : '#9aa0aa';
       ic.addEventListener('change', () => mudar({ aparencia: { tipo: 'peao', cor: ic.value } }));
       cor.append(rc, ic);
+      // Foto da miniatura real (etapa 5).
+      const foto = document.createElement('div');
+      foto.className = 'linha linha-foto';
+      const rf = document.createElement('span');
+      rf.textContent = 'Foto';
+      foto.append(rf);
+      if (t.aparencia.tipo === 'foto') {
+        const url = this.ctx.urlDaFoto(t.aparencia.chave);
+        if (url) {
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = `Foto de ${t.nome}`;
+          foto.append(img);
+        }
+      }
+      const bf = document.createElement('button');
+      bf.type = 'button';
+      bf.textContent = t.aparencia.tipo === 'foto' ? 'Trocar…' : 'Usar foto…';
+      bf.title = 'Foto da miniatura real, com o fundo removido, em pé sobre a base';
+      bf.addEventListener('click', () => {
+        void this.ctx.escolherFoto().then((hash) => {
+          const agora = this.ctx.obterMapa();
+          if (hash && agora)
+            this.ctx.alterar(
+              atualizarMiniatura(agora, t.id, { aparencia: { tipo: 'foto', chave: hash } }),
+              `Foto de ${t.nome} na mesa.`,
+            );
+        });
+      });
+      foto.append(bf);
+      if (t.aparencia.tipo === 'foto') {
+        const bp = document.createElement('button');
+        bp.type = 'button';
+        bp.textContent = 'Peão';
+        bp.title = 'Voltar ao peão colorido';
+        bp.addEventListener('click', () =>
+          mudar({ aparencia: { tipo: 'peao', cor: ic.value } }, `${t.nome} voltou a ser peão.`),
+        );
+        foto.append(bp);
+      }
       p.append(
         cor,
+        foto,
         campoNumero('Tamanho (quadrados)', t.tamanho, 1, 4, 1, (v) => mudar({ tamanho: v })),
       );
       const marcarMini = (

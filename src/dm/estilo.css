@@ -542,3 +542,47 @@ body.mapa-em-branco #alinhar {
 .lista-notebooks li button {
   font-size: 0.85em;
 }
+
+/* Foto da miniatura (etapa 5) */
+.dialogo-foto {
+  background: var(--superficie);
+  color: var(--texto);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  padding: 18px 20px;
+  width: min(440px, 92vw);
+}
+.dialogo-foto::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+.dialogo-foto h2 {
+  margin: 0 0 6px;
+  font-size: 1.1em;
+}
+.previa-foto {
+  display: grid;
+  place-items: center;
+  height: 300px;
+  margin: 10px 0;
+  border-radius: 8px;
+  /* Xadrez: mostra o que ficou transparente. */
+  background: repeating-conic-gradient(#2c2b33 0 25%, #3a3942 0 50%) 0 0 / 20px 20px;
+}
+.previa-foto canvas {
+  max-width: 100%;
+  max-height: 300px;
+  width: auto;
+  height: auto;
+}
+.linha-foto {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.linha-foto img {
+  width: 36px;
+  height: 48px;
+  object-fit: contain;
+  background: var(--superficie-2);
+  border-radius: 6px;
+}

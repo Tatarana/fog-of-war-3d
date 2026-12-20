@@ -35,6 +35,8 @@ import { desenharPisoDoTema } from './temas';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { SalaAoVivo } from './ao-vivo';
 import { Mesa3D, SOMBRAS_PADRAO } from './mesa3d';
+import { escolherFotoDaMiniatura } from './painel-foto';
+import { carregarFoto, codificarFoto, mascaraDaFigura, recortar } from './recorte-foto';
 import { PainelNotebooks } from './painel-notebooks';
 import { Nevoa } from './nevoa';
 import { chaveDoRegistro, lerRegistro } from './armazenamento';
@@ -120,6 +122,7 @@ const transmissao = new Transmissao({
   escondida: (t) => escondidas.has(t.id),
   corte: () => $<HTMLSelectElement>('corte').value as ModoCorte,
   sombras: () => mesa.sombras,
+  foto: (hash) => fotoDaCampanha(hash),
   camera: cameraDaTv,
 });
 
@@ -235,9 +238,74 @@ const editor = new Editor(
       agendarRecomposicao();
       status(revelar ? 'Mapa inteiro revelado.' : 'Mapa inteiro coberto.');
     },
+    escolherFoto: () => escolherFoto(),
+    urlDaFoto: (hash) => fotosBaixadas.get(hash)?.url ?? null,
   },
   $('painel-edicao'),
 );
+
+// ---------- Fotos das miniaturas (etapa 5) ----------
+
+/** Fotos já à mão nesta sessão, pelo hash: o arquivo e um endereço para mostrar no painel. */
+const fotosBaixadas = new Map<string, { blob: Blob; url: string }>();
+
+function guardarFotoLocal(hash: string, blob: Blob): void {
+  if (!fotosBaixadas.has(hash)) fotosBaixadas.set(hash, { blob, url: URL.createObjectURL(blob) });
+}
+
+/** A foto pelo hash: da memória ou da campanha na nuvem. */
+async function fotoDaCampanha(hash: string): Promise<Blob | null> {
+  const f = fotosBaixadas.get(hash);
+  if (f) return f.blob;
+  const c = campanhaAtual();
+  if (!c) return null;
+  const blob = await nuvem.baixarFoto(c, hash);
+  if (blob) guardarFotoLocal(hash, blob);
+  return blob;
+}
+mesa.fotos.fonte = fotoDaCampanha;
+
+/** A foto de um token do fog-of-war 2D (data URL), como foto de miniatura guardada na campanha. */
+async function fotoDoToken(c: string, dataUrl: string | null): Promise<string | null> {
+  const m = dataUrl
+    ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
+    : null;
+  if (!m) return null;
+  try {
+    const bytes = Uint8Array.from(atob(m[2]!), (ch) => ch.charCodeAt(0));
+    const { dados } = await carregarFoto(new Blob([bytes], { type: m[1] ?? 'image/png' }));
+    // O token já vem pronto: sem tirar fundo (o que for transparente continua transparente).
+    const recorte = recortar(dados, mascaraDaFigura(dados, 0));
+    if (!recorte) return null;
+    const foto = await codificarFoto(recorte);
+    const hash = await nuvem.enviarFoto(c, foto);
+    guardarFotoLocal(hash, foto);
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
+/** Escolhe, recorta e guarda na campanha a foto de uma miniatura. */
+async function escolherFoto(arquivo?: Blob): Promise<string | null> {
+  const c = campanhaAtual();
+  if (!c) {
+    status('Abra um mapa de uma campanha para usar fotos.');
+    return null;
+  }
+  const foto = await escolherFotoDaMiniatura(arquivo);
+  if (!foto) return null;
+  status('Guardando a foto…');
+  try {
+    const hash = await nuvem.enviarFoto(c, foto);
+    guardarFotoLocal(hash, foto);
+    await mesa.fotos.guardar(hash, foto);
+    return hash;
+  } catch (e) {
+    status(`Não deu para guardar a foto. ${e instanceof Error ? e.message : ''}`);
+    return null;
+  }
+}
 
 let mapa: Mapa | null = null;
 let imagem: HTMLCanvasElement | null = null;
@@ -522,6 +590,9 @@ async function importarNevoa(arquivo: Blob): Promise<boolean> {
     status('O arquivo não tem nenhum mapa.');
     return false;
   }
+  // As fotos dos tokens dos jogadores vão para a campanha uma vez e servem a todos os mapas do arquivo.
+  if (conteudo.fotos.some(Boolean)) status('Guardando as fotos dos jogadores…');
+  const fotosDosJogadores = await Promise.all(conteudo.fotos.map((d) => fotoDoToken(c, d)));
   let importados = 0;
   let ultimo = '';
   for (const [i, m] of conteudo.mapas.entries()) {
@@ -541,12 +612,12 @@ async function importarNevoa(arquivo: Blob): Promise<boolean> {
       alinhamento = achado?.confiavel ? achado.alinhamento : alinhamentoInicial(img.larguraPx);
       semGrid = !achado?.confiavel;
     }
-    const { mapa: novo, contagem } = converterDoFow(m.estado, m.nome, {
-      chave: novoId(),
-      larguraPx: img.larguraPx,
-      alturaPx: img.alturaPx,
-      alinhamento,
-    });
+    const { mapa: novo, contagem } = converterDoFow(
+      m.estado,
+      m.nome,
+      { chave: novoId(), larguraPx: img.larguraPx, alturaPx: img.alturaPx, alinhamento },
+      fotosDosJogadores,
+    );
     await exibirMapa(novo, img.canvas, m.imagem, null);
     if (m.nevoa || m.memoria) {
       await nevoa.carregarDoFow(novo, m.nevoa, m.memoria);

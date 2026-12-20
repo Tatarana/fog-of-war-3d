@@ -10,10 +10,13 @@ import { CamadaDeMiniaturas, type OpcoesMiniaturas } from './miniaturas3d';
 import { aplicarNevoa, type UniformsNevoa } from './nevoa';
 import { CamadaDeParedes, type Destaque } from './paredes3d';
 import { CamadaDePecas } from './pecas3d';
+import { TexturasDeFotos } from './texturas-de-fotos';
 
 export type TipoObjeto = 'parede' | 'porta' | 'miniatura' | 'peca' | 'luz';
 import {
   AZIMUTE_INICIAL,
+  ELEVACAO_CIMA,
+  ELEVACAO_ISOMETRICA,
   PASSO_DE_GIRO,
   anguloMaisProximo,
   azimuteAoTrocarDeVista,
@@ -91,6 +94,8 @@ export class Mesa3D {
   readonly miniaturas = new CamadaDeMiniaturas();
   readonly pecas = new CamadaDePecas();
   readonly luzes = new CamadaDeLuzes();
+  /** Fotos das miniaturas (etapa 5); quem usa a mesa diz de onde elas vêm. */
+  readonly fotos = new TexturasDeFotos();
   private luzSelecionada: string | null = null;
   private luzSobre: string | null = null;
   private _sombras = SOMBRAS_PADRAO;
@@ -139,6 +144,11 @@ export class Mesa3D {
     // Luz para as paredes e portas (sem luz acesa, o piso é a própria imagem, sem sombreamento).
     this.sol.position.set(-6, 12, -3);
     this.cena.add(this.ambiente, this.sol);
+    this.miniaturas.fotos = this.fotos;
+    this.fotos.aoCarregar = () => {
+      if (this.mapa) this.miniaturas.montar(this.mapa, this.opMiniaturas);
+      this.pedirDesenho();
+    };
     new ResizeObserver(() => this.ajustarTamanho()).observe(recipiente);
     this.ajustarTamanho();
   }
@@ -680,6 +690,9 @@ export class Mesa3D {
       this.estado.elevacao,
       this.mapa?.miniaturas ?? [],
     );
+    const deitar =
+      (this.estado.elevacao - ELEVACAO_ISOMETRICA) / (ELEVACAO_CIMA - ELEVACAO_ISOMETRICA);
+    this.miniaturas.virarParaCamera(this.estado.azimute, Math.min(1, Math.max(0, deitar)));
     this.marcarSombras();
     this.renderer.render(this.cena, this.camera);
     if (this.animacao) this.pedirDesenho();

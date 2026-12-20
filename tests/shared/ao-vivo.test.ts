@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MensagemInvalida, codificarImagens, decodificarImagens } from '../../src/shared/ao-vivo';
+import {
+  MensagemInvalida,
+  codificarFotos,
+  codificarImagens,
+  decodificarBinario,
+  decodificarImagens,
+} from '../../src/shared/ao-vivo';
 import { VERSAO_PROTOCOLO, type MensagemDoMestre } from '../../src/shared/protocolo';
 
 type Imagens = Extract<MensagemDoMestre, { tipo: 'imagens' }>;
@@ -64,5 +70,20 @@ describe('imagens pela rede', () => {
     );
     const cortada = (await codificarImagens(mensagem(null), true)).slice(0, 60);
     await expect(decodificarImagens(cortada, null)).rejects.toBeInstanceOf(MensagemInvalida);
+  });
+
+  it('fotos das miniaturas, em binário', async () => {
+    const hash = 'c'.repeat(64);
+    const dados = await codificarFotos({
+      tipo: 'fotos',
+      versao: VERSAO_PROTOCOLO,
+      fotos: [{ hash, foto: new Blob([new Uint8Array([7, 8])], { type: 'image/webp' }) }],
+    });
+    const m = await decodificarBinario(dados, null);
+    expect(m.tipo).toBe('fotos');
+    if (m.tipo !== 'fotos') return;
+    expect(m.fotos[0]?.hash).toBe(hash);
+    expect(m.fotos[0]?.foto.type).toBe('image/webp');
+    expect([...new Uint8Array(await m.fotos[0]!.foto.arrayBuffer())]).toEqual([7, 8]);
   });
 });

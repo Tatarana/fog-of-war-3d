@@ -406,6 +406,25 @@
       <div id="soltar" class="soltar" hidden>Solte a imagem para abrir</div>
     </main>
 
+    <dialog id="dialogo-foto" class="dialogo-foto" aria-labelledby="titulo-foto">
+      <h2 id="titulo-foto">Foto da miniatura</h2>
+      <p class="dica">
+        Fotografe a miniatura de frente, contra um fundo liso (uma folha de papel serve). O fundo
+        some e a figura fica em pé sobre a base, na mesa.
+      </p>
+      <div class="previa-foto"><canvas id="previa-foto"></canvas></div>
+      <label class="linha">
+        <span>Tirar o fundo</span>
+        <input id="tolerancia-foto" type="range" min="0" max="150" step="1" value="45" />
+      </label>
+      <p class="dica" id="aviso-foto"></p>
+      <div class="acoes-painel">
+        <button id="cancelar-foto" type="button">Cancelar</button>
+        <button id="usar-foto" type="button" class="principal">Usar esta foto</button>
+      </div>
+    </dialog>
+    <input id="arquivo-foto" type="file" accept="image/*" hidden />
+
     <script type="module" src="/src/dm/main.ts"></script>
   </body>
 </html>

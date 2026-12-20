@@ -107,6 +107,25 @@ export const nuvem = {
   /** Grava o mapa. Conflito (409) vira `ErroNuvem` com a versão atual em `corpo`. */
   gravarMapa: (c: string, m: string, p: PedidoGravarMapa): Promise<RespostaGravarMapa> =>
     jsonDe(pedir(`/api/campanhas/${c}/mapas/${m}`, enviarJson('PUT', p))),
+  /** Guarda a foto recortada de uma miniatura na campanha; devolve o hash (etapa 5). */
+  async enviarFoto(c: string, foto: Blob): Promise<string> {
+    const r = await jsonDe<{ hash: string }>(
+      pedir(`/api/campanhas/${c}/fotos`, {
+        method: 'PUT',
+        headers: { 'Content-Type': foto.type || 'application/octet-stream' },
+        body: foto,
+      }),
+    );
+    return r.hash;
+  },
+  async baixarFoto(c: string, hash: string): Promise<Blob | null> {
+    try {
+      return await (await pedir(`/api/campanhas/${c}/fotos/${hash}`)).blob();
+    } catch (e) {
+      if (e instanceof ErroNuvem && e.status === 404) return null;
+      throw e;
+    }
+  },
   /** Notebooks de jogador pareados com a campanha (etapa 4). */
   telas: (c: string): Promise<{ telas: TelaPareada[] }> =>
     jsonDe(pedir(`/api/campanhas/${c}/telas`)),

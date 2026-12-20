@@ -6,7 +6,7 @@
  * - A câmera, que muda a cada quadro quando o mestre arrasta, sai no máximo 20 vezes por segundo.
  * - O piso só vai quando muda; as máscaras vão comprimidas (`shared/ao-vivo.ts`).
  */
-import { PING, PONG, codificarImagens, type AvisoDaSala } from '../shared/ao-vivo';
+import { PING, PONG, codificarFotos, codificarImagens, type AvisoDaSala } from '../shared/ao-vivo';
 import type { MensagemDoMestre } from '../shared/protocolo';
 
 const INTERVALO_CAMERA_MS = 50;
@@ -127,6 +127,13 @@ export class SalaAoVivo {
         })
         .then((dados) => this.mandar(dados))
         .catch((e: unknown) => console.error('Imagens para os notebooks:', e));
+      return;
+    }
+    if (m.tipo === 'fotos') {
+      this.fila = this.fila
+        .then(() => codificarFotos(m))
+        .then((dados) => this.mandar(dados))
+        .catch((e: unknown) => console.error('Fotos para os notebooks:', e));
       return;
     }
     if (m.tipo === 'camera') {

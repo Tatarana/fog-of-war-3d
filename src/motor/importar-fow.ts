@@ -84,7 +84,16 @@ export interface MapaImportado {
  * Converte o estado de um mapa do fog-of-war. `piso` traz a imagem (tamanho em pixels, chave) e o
  * alinhamento que vale: o do fog-of-war (`alinhamentoDoFow`) ou outro, se ele não tiver calibração.
  */
-export function converterDoFow(estado: EstadoFow, nome: string, piso: ImagemPiso): MapaImportado {
+/**
+ * `fotos`: o hash da foto de cada jogador, na ordem dos slots do fog-of-war (já guardadas na campanha); sem
+ * foto, o jogador vira peão.
+ */
+export function converterDoFow(
+  estado: EstadoFow,
+  nome: string,
+  piso: ImagemPiso,
+  fotos: readonly (string | null)[] = [],
+): MapaImportado {
   const al = piso.alinhamento;
   const q = (x: number, y: number): Ponto => pxParaQuadrado(al, x, y);
   const xy = (o: { x: unknown; y: unknown }): { x: number; y: number } => {
@@ -199,7 +208,9 @@ export function converterDoFow(estado: EstadoFow, nome: string, piso: ImagemPiso
       infravisao: pes(t.infra),
       sangueFrio: false,
       sempreVisivel: false,
-      aparencia: { tipo: 'peao', cor: CORES_DE_JOGADOR[i % CORES_DE_JOGADOR.length]! },
+      aparencia: fotos[i]
+        ? { tipo: 'foto', chave: fotos[i] }
+        : { tipo: 'peao', cor: CORES_DE_JOGADOR[i % CORES_DE_JOGADOR.length]! },
       andar: 0,
     });
   });

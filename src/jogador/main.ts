@@ -70,7 +70,7 @@ function mapaDaTela(c: CenaJogadores): Mapa {
       infravisao: 0,
       sangueFrio: false,
       sempreVisivel: true,
-      aparencia: { tipo: 'peao', cor: t.cor },
+      aparencia: t.foto ? { tipo: 'foto', chave: t.foto } : { tipo: 'peao', cor: t.cor },
       andar: 0,
     })),
     notas: [],
@@ -161,6 +161,8 @@ async function receber(m: MensagemDoMestre): Promise<void> {
     redesenhar(false);
   } else if (m.tipo === 'imagens') {
     await receberImagens(m.imagens);
+  } else if (m.tipo === 'fotos') {
+    for (const f of m.fotos) await mesa.fotos.guardar(f.hash, f.foto);
   } else if (m.tipo === 'camera') {
     mesa.definirCamera(m.camera, m.animar);
   } else if (m.tipo === 'fim') {

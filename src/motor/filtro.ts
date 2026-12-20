@@ -113,7 +113,7 @@ export function filtrarParaJogadores(e: EntradaDoFiltro): CenaJogadores {
   for (const t of mapa.miniaturas) {
     if (t.andar !== 0) continue;
     if (t.lado === 'criatura' && e.escondida(t)) continue;
-    miniaturas.push({
+    const v: MiniaturaVista = {
       id: idOpaco(sal, 'm', t.id),
       lado: t.lado,
       nome: t.lado === 'jogador' ? t.nome : null,
@@ -122,7 +122,10 @@ export function filtrarParaJogadores(e: EntradaDoFiltro): CenaJogadores {
       y: t.y,
       tocha: t.tocha,
       cor: t.aparencia.tipo === 'peao' ? t.aparencia.cor : '#9aa0aa',
-    });
+    };
+    // A foto só vai junto de uma miniatura à vista (a escondida nem entra na lista).
+    if (t.aparencia.tipo === 'foto') v.foto = t.aparencia.chave;
+    miniaturas.push(v);
   }
 
   const pecas: PecaVista[] = [];
