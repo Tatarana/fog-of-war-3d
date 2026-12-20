@@ -71,6 +71,8 @@ export interface UniformsNevoa {
   uEscuridaoAtiva: { value: number };
   /** 0 desliga a névoa na tela do mestre. */
   uLigada: { value: number };
+  /** 1 quando a cena 3D acende as luzes: elas fazem o degradê, e a escuridão só corta a borda. */
+  uLuz3D: { value: number };
 }
 
 export class Nevoa {
@@ -83,6 +85,7 @@ export class Nevoa {
     uModo: { value: 0 },
     uEscuridaoAtiva: { value: 0 },
     uLigada: { value: 1 },
+    uLuz3D: { value: 0 },
   };
 
   private area: Enquadramento | null = null;
@@ -421,11 +424,16 @@ uniform sampler2D uEscuridao;
 uniform vec4 uArea;
 uniform float uModo;
 uniform float uEscuridaoAtiva;
-uniform float uLigada;`,
+uniform float uLigada;
+uniform float uLuz3D;`,
       )
       .replace(
         '#include <dithering_fragment>',
         `#include <dithering_fragment>
+// Cor própria da superfície (sem luz), no espaço de cor da tela.
+vec3 albNevoa = linearToOutputTexel(vec4(diffuseColor.rgb, 1.0)).rgb;
+// Com as luzes 3D acesas, o mestre nunca fica no escuro: o que a luz não alcança aparece a 60%.
+if (uLuz3D > 0.5 && uModo < 0.5) gl_FragColor.rgb = max(gl_FragColor.rgb, albNevoa * 0.6);
 if (uLigada > 0.5) {
   vec2 uvNevoa = (vMundoNevoa.xz - uArea.xy) / uArea.zw;
   float dentro = step(0.0, uvNevoa.x) * step(uvNevoa.x, 1.0) * step(0.0, uvNevoa.y) * step(uvNevoa.y, 1.0);
@@ -439,8 +447,13 @@ if (uLigada > 0.5) {
     gl_FragColor.rgb = mix(gl_FragColor.rgb * k, vec3(0.06, 0.08, 0.2), 0.12 * cob);
   } else {
     // Jogadores: coberto some; lembrado (fora da visão de agora) fica esmaecido.
-    float k = (1.0 - cob) * (1.0 - esc) * (1.0 - 0.45 * (1.0 - vis) * (1.0 - esc));
-    gl_FragColor.rgb *= k;
+    float k = (1.0 - cob) * (1.0 - 0.45 * (1.0 - vis) * (1.0 - esc));
+    // Com as luzes 3D, perto da chama manda a luz (com cor e sombra); a camada de escuridão corta o que fica
+    // fora do alcance ou atrás de parede e garante um mínimo para o que é lembrado.
+    vec3 cor = uLuz3D > 0.5
+      ? max(gl_FragColor.rgb * (1.0 - smoothstep(0.3, 0.6, esc)), albNevoa * 0.55 * (1.0 - esc))
+      : gl_FragColor.rgb * (1.0 - esc);
+    gl_FragColor.rgb = cor * k;
   }
 }`,
       );
@@ -482,5 +495,6 @@ export function novosUniformsNevoa(): UniformsNevoa {
     uModo: { value: 1 },
     uEscuridaoAtiva: { value: 0 },
     uLigada: { value: 1 },
+    uLuz3D: { value: 0 },
   };
 }

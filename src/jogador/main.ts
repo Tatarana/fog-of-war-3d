@@ -133,6 +133,7 @@ canal.onmessage = (e: MessageEvent<MensagemDoMestre>) => {
   if (m.tipo === 'cena') {
     cena = m.cena;
     uniforms.uEscuridaoAtiva.value = m.cena.escuridaoAtiva ? 1 : 0;
+    if (m.cena.sombras !== undefined) mesa.definirSombras(m.cena.sombras);
     mesa.definirModoCorte(m.cena.corte);
     redesenhar(false);
   } else if (m.tipo === 'imagens') {

@@ -44,6 +44,9 @@
         <button type="button" class="segmento" data-ferramenta="peca" title="Móveis e objetos (P)">
           Peça
         </button>
+        <button type="button" class="segmento" data-ferramenta="luz" title="Tochas e luzes (L)">
+          Luz
+        </button>
         <button type="button" class="segmento" data-ferramenta="nevoa" title="Pincel de névoa (N)">
           Névoa
         </button>
@@ -198,6 +201,18 @@
           <label class="linha">
             <span>Visão sem luz (quadrados)</span>
             <input id="alcance-sem-luz" type="number" min="1" max="60" step="1" />
+          </label>
+          <label
+            class="linha"
+            title="Sombras das tochas e luzes, aqui e na TV. Placas de vídeo fracas: poucas ou nenhuma."
+          >
+            <span>Sombras das luzes</span>
+            <select id="sombras">
+              <option value="0">nenhuma</option>
+              <option value="2">poucas (2 luzes)</option>
+              <option value="4">normais (4 luzes)</option>
+              <option value="6">muitas (6 luzes)</option>
+            </select>
           </label>
         </details>
         <details id="painel-grid">

@@ -1,6 +1,6 @@
 /**
  * Ferramentas do mestre: selecionar, parede, sala e porta (parte 1b); miniatura e névoa (parte 1c); peça
- * (etapa 3c).
+ * (etapa 3c); luz (etapa 3d).
  * As regras de edição ficam no motor (`motor/edicao.ts` e `motor/miniaturas.ts`); aqui só ficam o cursor,
  * as guias e o painel.
  */
@@ -43,6 +43,22 @@ import {
   modeloDaPeca,
   novaPeca,
   pecaEm,
+  ALCANCE_MAXIMO,
+  ALCANCE_MINIMO,
+  ALTURA_MAXIMA,
+  ALTURA_MINIMA,
+  MODELOS_DE_LUZ,
+  MODELO_DE_LUZ_PADRAO,
+  adicionarLuz,
+  alternarLuz,
+  apagarLuz,
+  aplicarModeloDeLuz,
+  atualizarLuz,
+  duplicarLuz,
+  luzEm,
+  modeloDeLuz,
+  novaLuz,
+  type Luz,
   type Mapa,
   type Peca,
   type Miniatura,
@@ -56,9 +72,9 @@ import {
 import type { Guias, Mesa3D } from './mesa3d';
 
 export type Ferramenta =
-  'selecionar' | 'parede' | 'sala' | 'porta' | 'miniatura' | 'peca' | 'nevoa';
+  'selecionar' | 'parede' | 'sala' | 'porta' | 'miniatura' | 'peca' | 'luz' | 'nevoa';
 
-type TipoSelecionavel = TipoElemento | 'miniatura' | 'peca';
+type TipoSelecionavel = TipoElemento | 'miniatura' | 'peca' | 'luz';
 
 /** O que o editor precisa do resto do aplicativo. */
 export interface ContextoEditor {
@@ -106,6 +122,7 @@ const DICAS: Record<Ferramenta, string> = {
   miniatura:
     'Clique num quadrado vazio para pôr uma miniatura. Arraste uma miniatura para movê-la; a névoa se abre conforme o que os jogadores veem.',
   peca: 'Escolha a peça e clique no mapa para colocá-la. Arraste uma peça para movê-la; Q e E giram (com Shift, de 45 em 45°).',
+  luz: 'Escolha o tipo de luz e clique no mapa para acendê-la. Arraste uma luz para movê-la; O acende ou apaga a selecionada.',
   nevoa: 'Arraste para revelar. Com Shift, arraste para cobrir de novo.',
 };
 
@@ -116,6 +133,7 @@ const NOMES_FERRAMENTA: Record<Ferramenta, string> = {
   porta: 'Porta',
   miniatura: 'Miniatura',
   peca: 'Peça',
+  luz: 'Luz',
   nevoa: 'Névoa',
 };
 
@@ -126,6 +144,8 @@ export class Editor {
   /** Modelo e giro da próxima peça colocada. */
   modeloPeca = MODELO_PADRAO.id;
   giroPeca = 0;
+  /** Modelo da próxima luz. */
+  modeloLuz = MODELO_DE_LUZ_PADRAO.id;
   /** Raio do pincel de névoa, em quadrados. */
   raioPincel = 1.5;
   imaNoGrid = true;
@@ -139,6 +159,7 @@ export class Editor {
   private arrastoMini: { id: string; antes: Mapa; atual: Mapa; de: XY } | null = null;
   /** Arrasto de peça; `pega` é a distância do cursor ao centro, para a peça não pular. */
   private arrastoPeca: { id: string; antes: Mapa; atual: Mapa; pega: XY } | null = null;
+  private arrastoLuz: { id: string; antes: Mapa; atual: Mapa; pega: XY } | null = null;
   private pintura: { revelar: boolean; ultimo: XY } | null = null;
 
   constructor(
@@ -155,7 +176,13 @@ export class Editor {
   }
 
   get arrastando(): boolean {
-    return !!this.arrasto || !!this.arrastoMini || !!this.arrastoPeca || !!this.pintura;
+    return (
+      !!this.arrasto ||
+      !!this.arrastoMini ||
+      !!this.arrastoPeca ||
+      !!this.arrastoLuz ||
+      !!this.pintura
+    );
   }
 
   escolher(f: Ferramenta): void {
@@ -170,14 +197,20 @@ export class Editor {
   /** Cancela o traçado em andamento. Devolve `true` se havia algo para cancelar. */
   cancelar(): boolean {
     const havia =
-      this.pontos.length > 0 || !!this.arrasto || !!this.arrastoMini || !!this.arrastoPeca;
+      this.pontos.length > 0 ||
+      !!this.arrasto ||
+      !!this.arrastoMini ||
+      !!this.arrastoPeca ||
+      !!this.arrastoLuz;
     if (this.arrasto) this.ctx.previsualizar(this.arrasto.antes);
+    if (this.arrastoLuz) this.ctx.previsualizar(this.arrastoLuz.antes);
     if (this.arrastoMini) this.ctx.previsualizar(this.arrastoMini.antes);
     if (this.arrastoPeca) this.ctx.previsualizar(this.arrastoPeca.antes);
     this.pontos = [];
     this.arrasto = null;
     this.arrastoMini = null;
     this.arrastoPeca = null;
+    this.arrastoLuz = null;
     this.pintura = null;
     this.atualizar();
     return havia;
@@ -196,6 +229,7 @@ export class Editor {
     if (this.arrasto && this.cursor) this.arrastarPara(this.cursor);
     if (this.arrastoMini && this.cursor) this.arrastarMiniatura(this.cursor);
     if (this.arrastoPeca && this.cursor) this.arrastarPeca(this.cursor);
+    if (this.arrastoLuz && this.cursor) this.arrastarLuz(this.cursor);
     if (this.pintura && this.cursor) this.pintarAte(this.cursor);
     this.atualizar(clienteX, clienteY);
   }
@@ -218,9 +252,24 @@ export class Editor {
     if (
       this.ferramenta !== 'selecionar' &&
       this.ferramenta !== 'miniatura' &&
-      this.ferramenta !== 'peca'
+      this.ferramenta !== 'peca' &&
+      this.ferramenta !== 'luz'
     )
       return false;
+    if (this.ferramenta === 'selecionar' || this.ferramenta === 'luz') {
+      const luz = this.luzSob(mapa, p, clienteX, clienteY);
+      if (luz) {
+        this.arrastoLuz = {
+          id: luz.id,
+          antes: mapa,
+          atual: mapa,
+          pega: { x: p.x - luz.x, y: p.y - luz.y },
+        };
+        this.selecao = { tipo: 'luz', id: luz.id };
+        return true;
+      }
+      if (this.ferramenta === 'luz') return false;
+    }
     const mini = this.ferramenta !== 'peca' ? this.miniaturaSob(mapa, p, clienteX, clienteY) : null;
     if (mini) {
       this.arrastoMini = { id: mini.id, antes: mapa, atual: mapa, de: { x: mini.x, y: mini.y } };
@@ -249,6 +298,13 @@ export class Editor {
   soltar(): void {
     if (this.pintura) {
       this.pintura = null;
+      this.atualizar();
+      return;
+    }
+    const al = this.arrastoLuz;
+    if (al) {
+      this.arrastoLuz = null;
+      if (al.atual !== al.antes) this.ctx.alterar(al.atual, 'Luz movida.', al.antes);
       this.atualizar();
       return;
     }
@@ -294,6 +350,7 @@ export class Editor {
     else if (this.ferramenta === 'porta') this.clicarPorta(mapa, p, clienteX, clienteY);
     else if (this.ferramenta === 'miniatura') this.clicarMiniatura(mapa, p, clienteX, clienteY);
     else if (this.ferramenta === 'peca') this.clicarPeca(mapa, p, clienteX, clienteY);
+    else if (this.ferramenta === 'luz') this.clicarLuz(mapa, p, clienteX, clienteY);
     this.atualizar(clienteX, clienteY);
   }
 
@@ -352,6 +409,12 @@ export class Editor {
       this.atualizar();
       return true;
     }
+    const sel = this.selecao;
+    if (k === 'o' && sel && 'tipo' in sel && sel.tipo === 'luz') {
+      const l = mapa.luzes.find((q) => q.id === sel.id);
+      this.ctx.alterar(alternarLuz(mapa, sel.id), l?.acesa ? 'Luz apagada.' : 'Luz acesa.');
+      return true;
+    }
     if (k === 'o' && this.selecao && 'tipo' in this.selecao && this.selecao.tipo === 'porta') {
       this.ctx.alterar(alternarPorta(mapa, this.selecao.id), 'Porta aberta ou fechada.');
       return true;
@@ -363,6 +426,7 @@ export class Editor {
       d: 'porta',
       m: 'miniatura',
       p: 'peca',
+      l: 'luz',
       n: 'nevoa',
     };
     const f = atalhos[k];
@@ -376,6 +440,11 @@ export class Editor {
   // ---------- Ferramentas ----------
 
   private clicarSelecionar(mapa: Mapa, p: XY, cx: number, cy: number): void {
+    const luz = this.luzSob(mapa, p, cx, cy);
+    if (luz) {
+      this.selecao = { tipo: 'luz', id: luz.id };
+      return;
+    }
     const mini = this.miniaturaSob(mapa, p, cx, cy);
     if (mini) {
       this.selecao = { tipo: 'miniatura', id: mini.id };
@@ -491,6 +560,10 @@ export class Editor {
       this.ctx.alterar(m, 'Canto apagado.');
       return;
     }
+    if (s.tipo === 'luz') {
+      this.ctx.alterar(apagarLuz(mapa, s.id), 'Luz retirada.');
+      return;
+    }
     if (s.tipo === 'peca') {
       const peca = mapa.pecas.find((q) => q.id === s.id);
       this.ctx.alterar(
@@ -537,6 +610,40 @@ export class Editor {
       adicionarPeca(mapa, peca),
       `Peça colocada: ${modeloDaPeca(peca.modelo).nome}.`,
     );
+  }
+
+  private clicarLuz(mapa: Mapa, p: XY, cx: number, cy: number): void {
+    const existente = this.luzSob(mapa, p, cx, cy);
+    if (existente) {
+      this.selecao = { tipo: 'luz', id: existente.id };
+      return;
+    }
+    const l = novaLuz(this.modeloLuz, this.lugarDaLuz(p));
+    this.selecao = { tipo: 'luz', id: l.id };
+    this.ctx.alterar(adicionarLuz(mapa, l), `Luz acesa: ${modeloDeLuz(this.modeloLuz).nome}.`);
+  }
+
+  /** Com o ímã ligado, a luz vai para o centro do quadrado. */
+  private lugarDaLuz(p: XY): XY {
+    return this.imaNoGrid && !this.semIma ? centroDoQuadrado(p, 1) : p;
+  }
+
+  private arrastarLuz(p: XY): void {
+    const a = this.arrastoLuz;
+    if (!a) return;
+    const luz = a.antes.luzes.find((q) => q.id === a.id);
+    if (!luz) return;
+    const lugar = this.lugarDaLuz({ x: p.x - a.pega.x, y: p.y - a.pega.y });
+    if (lugar.x === luz.x && lugar.y === luz.y && a.atual === a.antes) return;
+    a.atual = atualizarLuz(a.antes, a.id, lugar);
+    this.ctx.previsualizar(a.atual);
+  }
+
+  /** Luz sob o cursor: a chama (pelo 3D) ou o pé dela no chão. */
+  private luzSob(mapa: Mapa, p: XY, cx: number, cy: number): Luz | null {
+    const hit = this.ctx.mesa.objetoSob(cx, cy);
+    if (hit?.tipo === 'luz') return mapa.luzes.find((q) => q.id === hit.id) ?? null;
+    return luzEm(mapa, p, Math.max(0.35, this.raio()));
   }
 
   /** A próxima peça, no ponto (encaixada no grid com o ímã ligado). */
@@ -645,6 +752,7 @@ export class Editor {
     let sobre: { tipo: TipoElemento; id: string } | null = null;
     let miniSobre: string | null = null;
     let pecaSobre: string | null = null;
+    let luzSobre: string | null = null;
 
     if (mapa && this.cursor && !this.arrasto) {
       const c = this.cursor;
@@ -674,12 +782,15 @@ export class Editor {
         (this.ferramenta === 'selecionar' || this.ferramenta === 'miniatura') &&
         temCursorNaTela
       ) {
-        const mini = this.miniaturaSob(mapa, c, clienteX, clienteY);
+        const luz =
+          this.ferramenta === 'selecionar' ? this.luzSob(mapa, c, clienteX, clienteY) : null;
+        const mini = luz ? null : this.miniaturaSob(mapa, c, clienteX, clienteY);
         const peca =
-          !mini && this.ferramenta === 'selecionar'
+          !luz && !mini && this.ferramenta === 'selecionar'
             ? this.pecaSob(mapa, c, clienteX, clienteY)
             : null;
-        if (mini) miniSobre = mini.id;
+        if (luz) luzSobre = luz.id;
+        else if (mini) miniSobre = mini.id;
         else if (peca) pecaSobre = peca.id;
         else if (this.ferramenta === 'selecionar') {
           const ponta = pontaMaisProxima(mapa, c, this.raio());
@@ -700,6 +811,18 @@ export class Editor {
             pontos: contornoDaPeca(this.pecaProvisoria(c)).map(paraXY),
             fechar: true,
           });
+      } else if (this.ferramenta === 'luz' && temCursorNaTela) {
+        const luz = this.arrastoLuz ? null : this.luzSob(mapa, c, clienteX, clienteY);
+        if (luz) luzSobre = luz.id;
+        else if (!this.arrastoLuz) {
+          const lugar = this.lugarDaLuz(c);
+          guias.marcas.push({ p: lugar, raio: 0.3, cor: COR_LUZ });
+          guias.linhas.push({
+            pontos: circulo(lugar, modeloDeLuz(this.modeloLuz).alcance),
+            fechar: true,
+            cor: COR_LUZ,
+          });
+        }
       } else if (this.ferramenta === 'nevoa') {
         // Contorno do pincel.
         const n = 40;
@@ -719,9 +842,14 @@ export class Editor {
     let destaque: { tipo: TipoElemento; id: string } | null = null;
     let miniSelecionada: string | null = null;
     let pecaSelecionada: string | null = null;
+    let luzSelecionada: string | null = null;
     if (mapa && s) {
       if ('ponto' in s) guias.marcas.push({ p: paraXY(s.ponto), raio: 0.22 });
-      else if (s.tipo === 'miniatura') miniSelecionada = s.id;
+      else if (s.tipo === 'luz') {
+        luzSelecionada = s.id;
+        const l = (this.arrastoLuz?.atual ?? mapa).luzes.find((q) => q.id === s.id);
+        if (l) guias.linhas.push({ pontos: circulo(l, l.alcance), fechar: true, cor: COR_LUZ });
+      } else if (s.tipo === 'miniatura') miniSelecionada = s.id;
       else if (s.tipo === 'peca') pecaSelecionada = s.id;
       else {
         destaque = { tipo: s.tipo, id: s.id };
@@ -738,6 +866,7 @@ export class Editor {
     mesa.destacar(destaque, sobre);
     this.ctx.destacarMiniaturas(miniSelecionada, miniSobre);
     mesa.definirPecas(pecaSelecionada, pecaSobre);
+    mesa.definirLuzes(luzSelecionada, luzSobre);
     this.desenharPainel(mapa);
   }
 
@@ -752,7 +881,7 @@ export class Editor {
   private desenharPainel(mapa: Mapa | null): void {
     const s = this.selecao;
     const antes = this.painelDe;
-    const proxima = `${this.modeloPeca}|${this.giroPeca}`;
+    const proxima = `${this.modeloPeca}|${this.giroPeca}|${this.modeloLuz}`;
     if (
       antes &&
       antes.mapa === mapa &&
@@ -795,6 +924,12 @@ export class Editor {
         p.append(this.campoModelo());
         texto(`Giro da próxima peça: ${this.giroPeca}° (Q e E giram).`);
       }
+      if (this.ferramenta === 'luz') {
+        p.append(this.campoModeloLuz());
+        texto(
+          'Com qualquer luz acesa, os jogadores só enxergam o que está iluminado (ou o que a infravisão alcança).',
+        );
+      }
       if (this.ferramenta === 'nevoa') {
         p.append(
           campoNumero('Raio do pincel (quadrados)', this.raioPincel, 0.25, 10, 0.25, (v) => {
@@ -812,7 +947,7 @@ export class Editor {
       }
       if (mapa)
         texto(
-          `${mapa.paredes.length} paredes, ${mapa.portas.length} portas e ${mapa.pecas.length} peças neste mapa.`,
+          `${mapa.paredes.length} paredes, ${mapa.portas.length} portas, ${mapa.pecas.length} peças e ${mapa.luzes.length} luzes neste mapa.`,
           'contagem',
         );
       return;
@@ -834,6 +969,68 @@ export class Editor {
       );
       botao('Apagar', () => this.apagarSelecao());
       p.append(acoes);
+      return;
+    }
+
+    if (s.tipo === 'luz') {
+      const luz = mapa.luzes.find((q) => q.id === s.id);
+      if (!luz) return;
+      const mudar = (m: Partial<Luz>, msg = 'Luz alterada.'): void =>
+        this.ctx.alterar(atualizarLuz(mapa, luz.id, m), msg);
+      const igual = MODELOS_DE_LUZ.find(
+        (m) => m.alcance === luz.alcance && m.altura === luz.altura && m.cor === luz.cor,
+      );
+      titulo(igual?.nome ?? 'Luz');
+      p.append(
+        this.campoModeloLuz(igual?.id ?? '', (id) =>
+          this.ctx.alterar(
+            aplicarModeloDeLuz(mapa, luz.id, id),
+            `Luz trocada por ${modeloDeLuz(id).nome}.`,
+          ),
+        ),
+        campoNumero(
+          `Alcance (quadrados; ${formatar(luz.alcance * 5)} pés)`,
+          luz.alcance,
+          ALCANCE_MINIMO,
+          ALCANCE_MAXIMO,
+          1,
+          (v) => mudar({ alcance: v }, 'Alcance alterado.'),
+        ),
+        campoNumero('Altura (quadrados)', luz.altura, ALTURA_MINIMA, ALTURA_MAXIMA, 0.1, (v) =>
+          mudar({ altura: v }, 'Altura alterada.'),
+        ),
+      );
+      const cor = document.createElement('label');
+      cor.className = 'linha';
+      const rc = document.createElement('span');
+      rc.textContent = 'Cor';
+      const ic = document.createElement('input');
+      ic.type = 'color';
+      ic.value = luz.cor;
+      ic.addEventListener('change', () => mudar({ cor: ic.value }, 'Cor alterada.'));
+      cor.append(rc, ic);
+      p.append(cor);
+      const l = document.createElement('label');
+      l.className = 'alternar linha-marcar';
+      const c = document.createElement('input');
+      c.type = 'checkbox';
+      c.checked = luz.acesa;
+      c.addEventListener('change', () =>
+        mudar({ acesa: c.checked }, c.checked ? 'Luz acesa.' : 'Luz apagada.'),
+      );
+      l.append(c, ' Acesa (O)');
+      p.append(l);
+      botao('Duplicar', () => {
+        const d = duplicarLuz(mapa, luz.id);
+        if (!d) return;
+        this.selecao = { tipo: 'luz', id: d.luzId };
+        this.ctx.alterar(d.mapa, 'Luz duplicada.');
+      });
+      botao('Retirar do mapa', () => this.apagarSelecao());
+      p.append(acoes);
+      texto(
+        'Arraste a chama para mover. As paredes e as peças que bloqueiam a visão cortam a luz e fazem sombra.',
+      );
       return;
     }
 
@@ -1072,6 +1269,39 @@ export class Editor {
     return l;
   }
 
+  /** Tipo de luz. Com `mudar`, aplica o modelo à luz selecionada; sem, escolhe a próxima luz. */
+  private campoModeloLuz(valor: string = this.modeloLuz, mudar?: (m: string) => void): HTMLElement {
+    const l = document.createElement('label');
+    l.className = 'linha';
+    const nome = document.createElement('span');
+    nome.textContent = 'Tipo';
+    const sel = document.createElement('select');
+    if (!MODELOS_DE_LUZ.some((m) => m.id === valor)) {
+      const o = document.createElement('option');
+      o.value = '';
+      o.textContent = 'Personalizada';
+      o.selected = true;
+      o.disabled = true;
+      sel.append(o);
+    }
+    for (const m of MODELOS_DE_LUZ) {
+      const o = document.createElement('option');
+      o.value = m.id;
+      o.textContent = `${m.nome} (${formatar(m.alcance)} q)`;
+      o.selected = m.id === valor;
+      sel.append(o);
+    }
+    sel.addEventListener('change', () => {
+      if (mudar) mudar(sel.value);
+      else {
+        this.modeloLuz = sel.value;
+        this.atualizar();
+      }
+    });
+    l.append(nome, sel);
+    return l;
+  }
+
   private campoTipoPorta(
     valor: TipoPorta = this.tipoPorta,
     mudar?: (t: TipoPorta) => void,
@@ -1125,6 +1355,13 @@ function campoNumero(
   return l;
 }
 
+const COR_LUZ = 0xffb060;
+
 const paraXY = (p: Ponto): XY => ({ x: p[0], y: p[1] });
+const circulo = (c: XY, r: number, n = 48): XY[] =>
+  Array.from({ length: n }, (_, i) => ({
+    x: c.x + r * Math.cos((2 * Math.PI * i) / n),
+    y: c.y + r * Math.sin((2 * Math.PI * i) / n),
+  }));
 const iguais = (p: Ponto, q: Ponto): boolean => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6;
 const formatar = (n: number): string => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });

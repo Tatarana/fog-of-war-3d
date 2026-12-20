@@ -18,3 +18,4 @@ export * from './piso-desenhado';
 export * from './temas';
 export * from './importar-fow';
 export * from './pecas';
+export * from './luzes';

@@ -33,7 +33,7 @@ import { detectarGridNoCanvas } from './leitura';
 import { PainelDeLeitura } from './painel-leitura';
 import { desenharPisoDoTema } from './temas';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
-import { Mesa3D } from './mesa3d';
+import { Mesa3D, SOMBRAS_PADRAO } from './mesa3d';
 import { Nevoa } from './nevoa';
 import { chaveDoRegistro, lerRegistro } from './armazenamento';
 import { TelaInicial } from './inicio';
@@ -117,6 +117,7 @@ const transmissao = new Transmissao({
   piso: () => imagem,
   escondida: (t) => escondidas.has(t.id),
   corte: () => $<HTMLSelectElement>('corte').value as ModoCorte,
+  sombras: () => mesa.sombras,
   camera: cameraDaTv,
 });
 
@@ -1010,6 +1011,17 @@ function mudarOpcoes(): void {
 }
 for (const el of [revelarAoMover, lembrarVisto, alcanceSemLuz])
   el.addEventListener('change', mudarOpcoes);
+// Sombras: ajuste desta máquina (depende da placa de vídeo), guardado no navegador.
+const sombras = $<HTMLSelectElement>('sombras');
+const CHAVE_SOMBRAS = 'fog3d:sombras';
+const sombrasGuardadas = Number(localStorage.getItem(CHAVE_SOMBRAS) ?? SOMBRAS_PADRAO);
+mesa.definirSombras([0, 2, 4, 6].includes(sombrasGuardadas) ? sombrasGuardadas : SOMBRAS_PADRAO);
+sombras.value = String(mesa.sombras);
+sombras.addEventListener('change', () => {
+  mesa.definirSombras(Number(sombras.value));
+  localStorage.setItem(CHAVE_SOMBRAS, String(mesa.sombras));
+  transmissao.enviarCena();
+});
 revelarAoMover.checked = nevoa.opcoes.revelarAoMover;
 lembrarVisto.checked = nevoa.opcoes.lembrarVisto;
 alcanceSemLuz.value = String(nevoa.opcoes.alcanceSemLuz);

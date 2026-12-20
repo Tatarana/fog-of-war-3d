@@ -41,6 +41,9 @@ export class CamadaDeMiniaturas {
     if (!m) {
       m = new THREE.MeshStandardMaterial({
         color: new THREE.Color(cor),
+        // Um pouco de brilho próprio: no escuro das tochas, o peão continua reconhecível.
+        emissive: new THREE.Color(cor),
+        emissiveIntensity: 0.15,
         roughness: 0.55,
         transparent: fantasma,
         opacity: fantasma ? 0.35 : 1,

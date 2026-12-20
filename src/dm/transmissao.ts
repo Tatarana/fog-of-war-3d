@@ -21,6 +21,8 @@ export interface FonteDaTransmissao {
   piso(): HTMLCanvasElement | null;
   escondida(t: Miniatura): boolean;
   corte(): ModoCorte;
+  /** Quantas luzes fazem sombra. */
+  sombras(): number;
   /** Câmera que a TV deve usar agora, conforme o modo escolhido pelo mestre. */
   camera(): CameraJogadores | null;
 }
@@ -88,6 +90,7 @@ export class Transmissao {
       corte: this.fonte.corte(),
       sal: this.sal,
     });
+    cena.sombras = this.fonte.sombras();
     this.enviar({ tipo: 'cena', versao: VERSAO_PROTOCOLO, seq: ++this.seq, cena });
   }
 

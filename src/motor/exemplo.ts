@@ -11,6 +11,7 @@ import {
   segmentosDoRetangulo,
 } from './edicao';
 import { distanciaAoSegmento } from './geometria';
+import { adicionarLuz, novaLuz } from './luzes';
 import { realinhar } from './mapa';
 import { adicionarMiniatura, novaMiniatura } from './miniaturas';
 import { adicionarPeca, novaPeca } from './pecas';
@@ -78,13 +79,22 @@ const PECAS: readonly (readonly [modelo: string, x: number, y: number, giro: num
   ['entulho', 20, 19.5, 0],
 ];
 
+/** Luzes fixas: modelo, ponto (em quadrados) e altura própria, se houver. */
+const LUZES: readonly (readonly [modelo: string, x: number, y: number, altura?: number])[] = [
+  ['tocha', 16.35, 2.5],
+  ['tocha', 24.65, 8.5],
+  ['tocha', 2.35, 16.5],
+  ['magica', 9.5, 14.5],
+  ['fogueira', 25.5, 12.5, 0.95],
+];
+
 function paredesNoPonto(m: Mapa, p: XY): Mapa['paredes'] {
   return m.paredes.filter((w) => distanciaAoSegmento(p, w.a, w.b) < 1e-6);
 }
 
 /**
  * Monta a masmorra sobre um mapa recém-criado com a imagem de exemplo: alinha o grid, levanta as paredes,
- * abre as portas e põe os móveis e as miniaturas.
+ * abre as portas e põe os móveis, as luzes e as miniaturas.
  */
 export function montarMasmorraDeExemplo(mapa: Mapa): Mapa {
   let m = realinhar(mapa, EXEMPLO_ALINHAMENTO);
@@ -113,6 +123,10 @@ export function montarMasmorraDeExemplo(mapa: Mapa): Mapa {
   }
 
   for (const [modelo, x, y, giro] of PECAS) m = adicionarPeca(m, novaPeca(modelo, { x, y }, giro));
+  for (const [modelo, x, y, altura] of LUZES) {
+    const l = novaLuz(modelo, { x, y });
+    m = adicionarLuz(m, altura === undefined ? l : { ...l, altura });
+  }
 
   for (const [lado, nome, x, y, extra] of MINIATURAS)
     m = adicionarMiniatura(m, { ...novaMiniatura(m, lado, { x, y }), nome, ...extra });

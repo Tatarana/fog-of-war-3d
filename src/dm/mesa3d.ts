@@ -5,12 +5,13 @@
 import * as THREE from 'three';
 import { limitesDaImagem, type Mapa, type XY } from '../motor';
 import type { ModoCorte } from './corte';
+import { CamadaDeLuzes } from './luzes3d';
 import { CamadaDeMiniaturas, type OpcoesMiniaturas } from './miniaturas3d';
 import { aplicarNevoa, type UniformsNevoa } from './nevoa';
 import { CamadaDeParedes, type Destaque } from './paredes3d';
 import { CamadaDePecas } from './pecas3d';
 
-export type TipoObjeto = 'parede' | 'porta' | 'miniatura' | 'peca';
+export type TipoObjeto = 'parede' | 'porta' | 'miniatura' | 'peca' | 'luz';
 import {
   AZIMUTE_INICIAL,
   PASSO_DE_GIRO,
@@ -33,6 +34,17 @@ const DISTANCIA_DA_CAMERA = 400;
 const DURACAO_ANIMACAO_MS = 350;
 const COR_FUNDO = 0x0e0d12;
 const COR_GUIA = 0xffd34d;
+
+/**
+ * Luz ambiente e "sol". Sem nenhuma luz acesa, a cena é clara e o piso é a própria imagem. Com luz acesa, o
+ * ambiente cai e o piso passa a receber as luzes e as sombras; o mestre continua enxergando o bastante para
+ * trabalhar, e a TV fica no escuro.
+ */
+const AMBIENTE = { claro: 1.6, mestre: 0.5, jogadores: 0.15 };
+const SOL = { claro: 1.4, mestre: 0.2, jogadores: 0 };
+
+/** Sombras das luzes, de acordo com a placa de vídeo (docs/arquitetura.md, setup mínimo e ideal). */
+export const SOMBRAS_PADRAO = 4;
 
 export interface Guias {
   linhas: { pontos: XY[]; fechar?: boolean; cor?: number }[];
@@ -78,6 +90,13 @@ export class Mesa3D {
   readonly paredes = new CamadaDeParedes();
   readonly miniaturas = new CamadaDeMiniaturas();
   readonly pecas = new CamadaDePecas();
+  readonly luzes = new CamadaDeLuzes();
+  private luzSelecionada: string | null = null;
+  private luzSobre: string | null = null;
+  private _sombras = SOMBRAS_PADRAO;
+  private iluminada = false;
+  private readonly ambiente = new THREE.HemisphereLight(0xdfe6ff, 0x3a3328, AMBIENTE.claro);
+  private readonly sol = new THREE.DirectionalLight(0xffffff, SOL.claro);
   private pecaSelecionada: string | null = null;
   private pecaSobre: string | null = null;
   private uniformsNevoa: UniformsNevoa | null = null;
@@ -106,13 +125,20 @@ export class Mesa3D {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setClearColor(COR_FUNDO);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     recipiente.appendChild(this.renderer.domElement);
-    this.cena.add(this.guias, this.paredes.grupo, this.miniaturas.grupo, this.pecas.grupo);
-    // Luz para as paredes e portas (o piso é a própria imagem, sem sombreamento).
-    this.cena.add(new THREE.HemisphereLight(0xdfe6ff, 0x3a3328, 1.6));
-    const sol = new THREE.DirectionalLight(0xffffff, 1.4);
-    sol.position.set(-6, 12, -3);
-    this.cena.add(sol);
+    this.cena.add(
+      this.guias,
+      this.paredes.grupo,
+      this.miniaturas.grupo,
+      this.pecas.grupo,
+      this.luzes.luzes,
+      this.luzes.marcas,
+    );
+    // Luz para as paredes e portas (sem luz acesa, o piso é a própria imagem, sem sombreamento).
+    this.sol.position.set(-6, 12, -3);
+    this.cena.add(this.ambiente, this.sol);
     new ResizeObserver(() => this.ajustarTamanho()).observe(recipiente);
     this.ajustarTamanho();
   }
@@ -162,12 +188,68 @@ export class Mesa3D {
     this.paredes.montar(mapa, this.selecao, this.sobre, this._comoJogadores);
     this.miniaturas.montar(mapa, this.opMiniaturas);
     this.pecas.montar(mapa, this.pecaSelecionada, this.pecaSobre, this._comoJogadores);
+    this.montarLuzes();
     this.limites = mapa.piso
       ? limitesDaImagem(mapa.piso)
       : { x0: 0, y0: 0, x1: mapa.largura, y1: mapa.altura };
     this.montarPiso();
     this.montarGrid();
     this.pedirDesenho();
+  }
+
+  private montarLuzes(): void {
+    if (!this.mapa) return;
+    this.luzes.montar(this.mapa, {
+      selecionada: this.luzSelecionada,
+      sobre: this.luzSobre,
+      comoJogadores: this._comoJogadores,
+      sombras: this._sombras,
+      perto: { x: this.estado.alvoX, y: this.estado.alvoZ },
+    });
+    const iluminada = this.luzes.acesas > 0;
+    const modo = iluminada ? (this._comoJogadores ? 'jogadores' : 'mestre') : 'claro';
+    this.ambiente.intensity = AMBIENTE[modo];
+    this.sol.intensity = SOL[modo];
+    if (this.uniformsNevoa) this.uniformsNevoa.uLuz3D.value = iluminada ? 1 : 0;
+    if (iluminada !== this.iluminada) {
+      this.iluminada = iluminada;
+      // O piso troca de material: só recebe luz e sombra quando há luz acesa.
+      if (this.piso) this.montarPiso();
+    }
+  }
+
+  /** Quantas luzes projetam sombra (0 a 6). */
+  get sombras(): number {
+    return this._sombras;
+  }
+
+  definirSombras(n: number): void {
+    if (n === this._sombras) return;
+    this._sombras = n;
+    this.montarLuzes();
+    this.pedirDesenho();
+  }
+
+  /** Luz selecionada e luz sob o cursor (anel no chão). */
+  definirLuzes(selecionada: string | null, sobre: string | null): void {
+    if (selecionada === this.luzSelecionada && sobre === this.luzSobre) return;
+    this.luzSelecionada = selecionada;
+    this.luzSobre = sobre;
+    this.montarLuzes();
+    this.pedirDesenho();
+  }
+
+  /** Quem faz e quem recebe sombra: tudo que é sólido, menos chamas, marcas e o que é transparente. */
+  private marcarSombras(): void {
+    for (const g of [this.paredes.grupo, this.pecas.grupo, this.miniaturas.grupo])
+      g.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const m = o.material as THREE.Material;
+        const solido =
+          !(m instanceof THREE.MeshBasicMaterial) && !m.transparent && !o.userData['semSombra'];
+        o.castShadow = solido;
+        o.receiveShadow = solido;
+      });
   }
 
   private montarPiso(): void {
@@ -180,11 +262,13 @@ export class Mesa3D {
     const geo = new THREE.PlaneGeometry(x1 - x0, y1 - y0);
     // O plano nasce de pé (XY); deitado, o topo da imagem fica do lado de −Z, que é o y menor do mapa.
     geo.rotateX(-Math.PI / 2);
-    const mat = this.textura
-      ? new THREE.MeshBasicMaterial({ map: this.textura })
-      : new THREE.MeshBasicMaterial({ color: 0x3a3740 });
+    const cor = this.textura ? { map: this.textura } : { color: 0x3a3740 };
+    const mat = this.iluminada
+      ? new THREE.MeshLambertMaterial(cor)
+      : new THREE.MeshBasicMaterial(cor);
     if (this.uniformsNevoa) aplicarNevoa(mat, this.uniformsNevoa);
     this.piso = new THREE.Mesh(geo, mat);
+    this.piso.receiveShadow = true;
     this.piso.position.set((x0 + x1) / 2, 0, (y0 + y1) / 2);
     this.cena.add(this.piso);
   }
@@ -321,6 +405,7 @@ export class Mesa3D {
     this.uniformsNevoa = u;
     this.paredes.aplicarNevoa(u);
     this.pecas.aplicarNevoa(u);
+    u.uLuz3D.value = this.iluminada ? 1 : 0;
     if (this.piso) aplicarNevoa(this.piso.material as THREE.Material, u);
     this.pedirDesenho();
   }
@@ -372,6 +457,7 @@ export class Mesa3D {
   ): { tipo: TipoObjeto; id: string; ponto: XY } | null {
     this.raioDoCursor(clienteX, clienteY);
     const alvos = [
+      ...this.luzes.marcas.children,
       ...this.miniaturas.grupo.children,
       ...this.pecas.grupo.children,
       ...this.paredes.grupo.children,
@@ -594,6 +680,7 @@ export class Mesa3D {
       this.estado.elevacao,
       this.mapa?.miniaturas ?? [],
     );
+    this.marcarSombras();
     this.renderer.render(this.cena, this.camera);
     if (this.animacao) this.pedirDesenho();
   }

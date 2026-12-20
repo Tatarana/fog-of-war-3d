@@ -82,6 +82,8 @@ export interface CenaJogadores {
   corte: 'rebaixadas' | 'transparentes';
   /** Tema do mapa (aparência das paredes). Não é segredo. */
   tema?: string;
+  /** Quantas luzes fazem sombra (ajuste de desempenho do mestre). Ausente nas versões antigas. */
+  sombras?: number;
 }
 
 /** Máscaras recortadas na área descoberta, um byte por pixel (alfa: 255 = coberto/escuro). */
