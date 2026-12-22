@@ -51,6 +51,7 @@ function desenharJanela(
   s: number,
   margem: number,
   cada: number,
+  comLinhas = true,
 ): HTMLCanvasElement {
   const L = Math.round((x1 - x0) * s + 2 * margem);
   const A = Math.round((y1 - y0) * s + 2 * margem);
@@ -73,7 +74,7 @@ function desenharJanela(
     (y1 - y0) * s,
   );
   // Grid: todas as linhas finas; as numeradas um pouco mais fortes.
-  for (let x = x0; x <= x1; x++) {
+  for (let x = x0; x <= x1 && comLinhas; x++) {
     const px = Math.round(margem + (x - x0) * s) + 0.5;
     ctx.strokeStyle = x % cada === 0 ? 'rgba(0,255,255,0.75)' : 'rgba(0,255,255,0.35)';
     ctx.lineWidth = 1;
@@ -82,7 +83,7 @@ function desenharJanela(
     ctx.lineTo(px, A - margem);
     ctx.stroke();
   }
-  for (let y = y0; y <= y1; y++) {
+  for (let y = y0; y <= y1 && comLinhas; y++) {
     const py = Math.round(margem + (y - y0) * s) + 0.5;
     ctx.strokeStyle = y % cada === 0 ? 'rgba(0,255,255,0.75)' : 'rgba(0,255,255,0.35)';
     ctx.beginPath();
@@ -105,6 +106,21 @@ function desenharJanela(
     const py = margem + (y - y0) * s;
     ctx.fillText(String(y), margem / 2, py);
     ctx.fillText(String(y), L - margem / 2, py);
+  }
+  // Nos trechos, um tracinho nas margens marca cada meia linha (paredes de mapas reais caem nelas).
+  if (cada === 1) {
+    const t = Math.max(3, Math.round(margem * 0.22));
+    ctx.fillStyle = 'rgba(0,255,255,0.9)';
+    for (let x = x0; x < x1; x++) {
+      const px = Math.round(margem + (x + 0.5 - x0) * s);
+      ctx.fillRect(px, margem - t, 1, t);
+      ctx.fillRect(px, A - margem, 1, t);
+    }
+    for (let y = y0; y < y1; y++) {
+      const py = Math.round(margem + (y + 0.5 - y0) * s);
+      ctx.fillRect(margem - t, py, t, 1);
+      ctx.fillRect(L - margem, py, t, 1);
+    }
   }
   return c;
 }
@@ -131,7 +147,9 @@ export async function gerarArquivosDoProjeto(
     if (c.width !== t.larguraPx || c.height !== t.alturaPx)
       throw new Error('Tamanho inesperado de trecho.');
     arquivos.set(nomeDoTrecho(t.i, t.j, 'jpg'), await blobDe(c, 'image/jpeg', 0.9));
-    const dados = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    // Para o servidor (lupa e conferir), a mesma janela sem as linhas do grid por cima do desenho.
+    const limpa = desenharJanela(fonte, al, t.x0, t.y0, t.x1, t.y1, s, MARGEM_DO_TRECHO, 1, false);
+    const dados = limpa.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
     arquivos.set(nomeDoTrecho(t.i, t.j, 'rgbaz'), await deflarRaw(new Uint8Array(dados.buffer)));
   }
   const g = Math.min(40, LADO_DA_VISAO_GERAL / Math.max(largura, altura));

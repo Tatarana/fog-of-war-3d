@@ -187,6 +187,11 @@ export interface Mapa {
    * `piso-desenhado.ts`). Ausente nos mapas feitos de imagem.
    */
   pisoDesenhado?: string;
+  /**
+   * Células do piso desenhado por lado de quadrado. Ausente = 1. Os projetos de IA usam 2 (meio quadrado),
+   * porque mapas reais costumam ter paredes nas meias linhas do grid; o grid do jogo continua o mesmo.
+   */
+  resolucaoPiso?: 2;
   paredes: Parede[];
   portas: Porta[];
   pecas: Peca[];

@@ -213,6 +213,12 @@ describe('agente de IA', () => {
     expect(conf.content[1]!.mimeType).toBe('image/png');
     expect(conf.content[0]!.text).toContain('P1 = porta');
 
+    // Lupa: recorte ampliado (3×), dentro do trecho, com meias linhas.
+    const lupa = await ferramenta(token, 'ampliar', { projeto: codigo, x: 6, y: 2.5, lado: 3 });
+    expect(lupa.isError).toBeFalsy();
+    expect(lupa.content[0]!.text).toContain('120 px por quadrado');
+    expect(lupa.content[1]!.mimeType).toBe('image/png');
+
     // O mestre corrige à mão (troca a porta por ferro) e deixa um comentário; grava pela API, como o Modo DM.
     const lido = (await (
       await api('/api/campanhas/c1/mapas/m-agente-1', { cookie: mestre })

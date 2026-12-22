@@ -1,7 +1,10 @@
 /**
- * Projeto de IA (etapa 6): o agente monta o mapa por operações sobre a planta, sempre em linhas do grid.
+ * Projeto de IA (etapa 6): o agente monta o mapa por operações sobre a planta, sempre em linhas do grid (ou nas
+ * meias linhas, quando o piso tem resolução 2).
  *
- * - O piso é o mapa de bits do piso desenhado (etapa 3a): um quadrado é chão ou vazio.
+ * - O piso é o mapa de bits do piso desenhado (etapa 3a): uma célula é chão ou vazio. A célula é o quadrado ou,
+ *   na resolução 2, meio quadrado. Por dentro, tudo roda "em células" (coordenadas multiplicadas pela
+ *   resolução), para as arestas serem sempre inteiras; as mensagens e o mapa guardado usam quadrados.
  * - As paredes da borda do piso são levantadas sozinhas e marcadas como automáticas. Quando o agente muda o
  *   piso, só as paredes automáticas em volta dos quadrados mudados são refeitas; as outras (finas, do mestre,
  *   fora da área mexida) ficam como estão, para o agente não desfazer o que o mestre corrigiu.
@@ -12,7 +15,7 @@
 import { apagar, novaParede, trocarPortaPorParede } from './edicao';
 import { distanciaAoSegmento } from './geometria';
 import { limitesDaImagem, novoId } from './mapa';
-import { comPisoDesenhado, lerPisoDesenhado } from './piso-desenhado';
+import { comPisoDesenhado, contarPiso, lerPisoDesenhado, resolucaoDoPiso } from './piso-desenhado';
 import type { Comentario, ImagemPiso, Mapa, Parede, Ponto, Porta, TipoPorta } from './tipos';
 
 /**
@@ -67,6 +70,38 @@ export class ErroDePlanta extends Error {
     this.name = 'ErroDePlanta';
   }
 }
+
+// ---------- Células ----------
+
+const escalar = (p: Ponto, f: number): Ponto => [p[0] * f, p[1] * f];
+
+/** O mapa "em células": largura, altura, paredes e portas multiplicadas pela resolução. */
+function emCelulas(m: Mapa, r: number): Mapa {
+  const c: Mapa = {
+    ...m,
+    largura: m.largura * r,
+    altura: m.altura * r,
+    paredes: m.paredes.map((w) => ({ ...w, a: escalar(w.a, r), b: escalar(w.b, r) })),
+    portas: m.portas.map((p) => ({ ...p, a: escalar(p.a, r), b: escalar(p.b, r) })),
+  };
+  delete c.resolucaoPiso;
+  return c;
+}
+
+/** Volta de células para quadrados, sobre o mapa original (o resto do mapa não passa pelas operações). */
+function deCelulas(c: Mapa, original: Mapa, r: number): Mapa {
+  const m: Mapa = {
+    ...original,
+    paredes: c.paredes.map((w) => ({ ...w, a: escalar(w.a, 1 / r), b: escalar(w.b, 1 / r) })),
+    portas: c.portas.map((p) => ({ ...p, a: escalar(p.a, 1 / r), b: escalar(p.b, 1 / r) })),
+  };
+  if (c.pisoDesenhado !== undefined) m.pisoDesenhado = c.pisoDesenhado;
+  if (c.comentarios) m.comentarios = c.comentarios;
+  return m;
+}
+
+/** Ponto em células escrito em quadrados, para as mensagens. */
+const emQuadrados = (p: Ponto, r: number): string => `[${p[0] / r}, ${p[1] / r}]`;
 
 // ---------- Arestas do grid ----------
 
@@ -289,7 +324,8 @@ function adicionarPorta(m: Mapa, a: Ponto, b: Ponto, tipo: TipoPortaDoAgente): M
 
 // ---------- Validação das operações ----------
 
-function exigirPonto(v: unknown, nome: string, m: Mapa): Ponto {
+/** Lê um ponto em quadrados e devolve em células (`m` já está em células). */
+function exigirPonto(v: unknown, nome: string, m: Mapa, r: number): Ponto {
   if (
     !Array.isArray(v) ||
     v.length !== 2 ||
@@ -297,29 +333,31 @@ function exigirPonto(v: unknown, nome: string, m: Mapa): Ponto {
   )
     throw new ErroDePlanta(`“${nome}” precisa ser [x, y].`);
   const [x, y] = v as [number, number];
-  if (!inteiro(x) || !inteiro(y))
+  if (!inteiro(x * r) || !inteiro(y * r))
     throw new ErroDePlanta(
-      `“${nome}” = [${x}, ${y}]: use linhas do grid (números inteiros), não o meio de um quadrado.`,
+      r === 2
+        ? `“${nome}” = [${x}, ${y}]: use linhas do grid (inteiros) ou meias linhas (terminadas em ,5), não outro ponto no meio de um quadrado.`
+        : `“${nome}” = [${x}, ${y}]: use linhas do grid (números inteiros), não o meio de um quadrado.`,
     );
-  const p: Ponto = [Math.round(x), Math.round(y)];
+  const p: Ponto = [Math.round(x * r), Math.round(y * r)];
   if (p[0] < 0 || p[1] < 0 || p[0] > m.largura || p[1] > m.altura)
     throw new ErroDePlanta(
-      `“${nome}” = [${p[0]}, ${p[1]}] fica fora do mapa (0 a ${m.largura} em x, 0 a ${m.altura} em y).`,
+      `“${nome}” = [${x}, ${y}] fica fora do mapa (0 a ${m.largura / r} em x, 0 a ${m.altura / r} em y).`,
     );
   return p;
 }
 
-function exigirReto(a: Ponto, b: Ponto, oque: string): void {
+function exigirReto(a: Ponto, b: Ponto, oque: string, r: number): void {
   if (!arestasDoSegmento(a, b))
     throw new ErroDePlanta(
-      `${oque} de [${a.join(', ')}] a [${b.join(', ')}]: precisa ser horizontal ou vertical, sobre uma linha do grid, com comprimento de pelo menos 1.`,
+      `${oque} de ${emQuadrados(a, r)} a ${emQuadrados(b, r)}: precisa ser horizontal ou vertical, sobre uma linha do grid, com comprimento de pelo menos ${r === 2 ? 'meio quadrado' : '1'}.`,
     );
 }
 
-function exigirRetangulo(a: Ponto, b: Ponto): void {
+function exigirRetangulo(a: Ponto, b: Ponto, r: number): void {
   if (a[0] === b[0] || a[1] === b[1])
     throw new ErroDePlanta(
-      `Retângulo de [${a.join(', ')}] a [${b.join(', ')}] não tem área: “de” e “ate” são cantos opostos (linhas do grid).`,
+      `Retângulo de ${emQuadrados(a, r)} a ${emQuadrados(b, r)} não tem área: “de” e “ate” são cantos opostos (linhas do grid).`,
     );
 }
 
@@ -334,50 +372,51 @@ function exigirTipo(v: unknown): TipoPortaDoAgente {
   );
 }
 
-function aplicarUma(m: Mapa, o: Record<string, unknown>): { mapa: Mapa; feito: string } {
+function aplicarUma(m: Mapa, o: Record<string, unknown>, r: number): { mapa: Mapa; feito: string } {
+  const q = (p: Ponto): string => emQuadrados(p, r);
   switch (o['op']) {
     case 'piso':
     case 'vazio': {
-      const de = exigirPonto(o['de'], 'de', m);
-      const ate = exigirPonto(o['ate'], 'ate', m);
-      exigirRetangulo(de, ate);
+      const de = exigirPonto(o['de'], 'de', m, r);
+      const ate = exigirPonto(o['ate'], 'ate', m, r);
+      exigirRetangulo(de, ate, r);
       const piso = o['op'] === 'piso';
-      const area = Math.abs(ate[0] - de[0]) * Math.abs(ate[1] - de[1]);
+      const area = (Math.abs(ate[0] - de[0]) * Math.abs(ate[1] - de[1])) / (r * r);
       return {
         mapa: pintar(m, de, ate, piso),
-        feito: `${piso ? 'piso' : 'vazio'} de [${de.join(', ')}] a [${ate.join(', ')}] (${area} quadrados)`,
+        feito: `${piso ? 'piso' : 'vazio'} de ${q(de)} a ${q(ate)} (${area} quadrados)`,
       };
     }
     case 'parede': {
-      const de = exigirPonto(o['de'], 'de', m);
-      const ate = exigirPonto(o['ate'], 'ate', m);
-      exigirReto(de, ate, 'Parede');
+      const de = exigirPonto(o['de'], 'de', m, r);
+      const ate = exigirPonto(o['ate'], 'ate', m, r);
+      exigirReto(de, ate, 'Parede', r);
       return {
         mapa: adicionarParedeFina(m, de, ate),
-        feito: `parede de [${de.join(', ')}] a [${ate.join(', ')}]`,
+        feito: `parede de ${q(de)} a ${q(ate)}`,
       };
     }
     case 'abrir': {
-      const de = exigirPonto(o['de'], 'de', m);
-      const ate = exigirPonto(o['ate'], 'ate', m);
-      exigirReto(de, ate, 'Vão');
+      const de = exigirPonto(o['de'], 'de', m, r);
+      const ate = exigirPonto(o['ate'], 'ate', m, r);
+      exigirReto(de, ate, 'Vão', r);
       return {
         mapa: abrirVao(m, de, ate),
-        feito: `vão aberto de [${de.join(', ')}] a [${ate.join(', ')}]`,
+        feito: `vão aberto de ${q(de)} a ${q(ate)}`,
       };
     }
     case 'porta': {
-      const de = exigirPonto(o['de'], 'de', m);
-      const ate = exigirPonto(o['ate'], 'ate', m);
-      exigirReto(de, ate, 'Porta');
-      if (comprimento(de, ate) > 4)
+      const de = exigirPonto(o['de'], 'de', m, r);
+      const ate = exigirPonto(o['ate'], 'ate', m, r);
+      exigirReto(de, ate, 'Porta', r);
+      if (comprimento(de, ate) > 4 * r)
         throw new ErroDePlanta(
-          `Porta de [${de.join(', ')}] a [${ate.join(', ')}] tem mais de 4 quadrados: para uma passagem larga sem porta, use “abrir”.`,
+          `Porta de ${q(de)} a ${q(ate)} tem mais de 4 quadrados: para uma passagem larga sem porta, use “abrir”.`,
         );
       const tipo = exigirTipo(o['tipo']);
       return {
         mapa: adicionarPorta(m, de, ate, tipo),
-        feito: `porta (${tipo}) de [${de.join(', ')}] a [${ate.join(', ')}]`,
+        feito: `porta (${tipo}) de ${q(de)} a ${q(ate)}`,
       };
     }
     case 'apagar': {
@@ -439,15 +478,16 @@ export function aplicarOperacoes(mapa: Mapa, operacoes: unknown): ResultadoOpera
     throw new ErroDePlanta('Envie uma lista “operacoes” com pelo menos uma operação.');
   if (operacoes.length > MAX_OPERACOES)
     throw new ErroDePlanta(`No máximo ${MAX_OPERACOES} operações por chamada.`);
-  let m = mapa;
+  const r = resolucaoDoPiso(mapa);
+  let m = emCelulas(mapa, r);
   const feitas: string[] = [];
   for (const [i, o] of operacoes.entries()) {
     if (!o || typeof o !== 'object' || Array.isArray(o))
       throw new ErroDePlanta(`Operação ${i + 1}: precisa ser um objeto com “op”.`);
     try {
-      const r = aplicarUma(m, o as Record<string, unknown>);
-      m = r.mapa;
-      feitas.push(r.feito);
+      const feita = aplicarUma(m, o as Record<string, unknown>, r);
+      m = feita.mapa;
+      feitas.push(feita.feito);
     } catch (e) {
       if (e instanceof ErroDePlanta)
         throw new ErroDePlanta(
@@ -456,7 +496,7 @@ export function aplicarOperacoes(mapa: Mapa, operacoes: unknown): ResultadoOpera
       throw e;
     }
   }
-  return { mapa: m, feitas };
+  return { mapa: deCelulas(m, mapa, r), feitas };
 }
 
 // ---------- Leitura e conferência ----------
@@ -475,7 +515,20 @@ function bloqueada(m: Mapa, k: string, paredes: readonly Parede[]): boolean {
   return cobertaPor(meioDaAresta(k), paredes);
 }
 
+/** Regiões em quadrados (`quadrados` pode ter fração na resolução 2). */
 export function regioesDoPiso(m: Mapa): Regiao[] {
+  const r = resolucaoDoPiso(m);
+  return regioesEmCelulas(emCelulas(m, r)).map((g) => ({
+    ...g,
+    quadrados: g.quadrados / (r * r),
+    x0: g.x0 / r,
+    y0: g.y0 / r,
+    x1: g.x1 / r,
+    y1: g.y1 / r,
+  }));
+}
+
+function regioesEmCelulas(m: Mapa): Regiao[] {
   const bits = lerPisoDesenhado(m);
   const visto = new Uint8Array(bits.length);
   const regioes: Regiao[] = [];
@@ -525,9 +578,12 @@ export function regioesDoPiso(m: Mapa): Regiao[] {
 }
 
 /** Problemas que o agente deve olhar: portas soltas e regiões sem saída. */
-export function problemasDaPlanta(m: Mapa): string[] {
+export function problemasDaPlanta(original: Mapa): string[] {
+  const res = resolucaoDoPiso(original);
+  const m = emCelulas(original, res);
   const bits = lerPisoDesenhado(m);
   const r: string[] = [];
+  const q = (p: Ponto): string => emQuadrados(p, res);
   for (const p of m.portas) {
     const ar = arestasDoSegmento(p.a, p.b);
     if (!ar) continue;
@@ -541,16 +597,13 @@ export function problemasDaPlanta(m: Mapa): string[] {
       if (a && b) ambos++;
       if (!a && !b) nenhum++;
     }
-    if (nenhum)
-      r.push(
-        `Porta ${p.id} de [${p.a.join(', ')}] a [${p.b.join(', ')}] não tem piso de nenhum lado.`,
-      );
+    if (nenhum) r.push(`Porta ${p.id} de ${q(p.a)} a ${q(p.b)} não tem piso de nenhum lado.`);
     else if (ambos < ar.length)
       r.push(
-        `Porta ${p.id} de [${p.a.join(', ')}] a [${p.b.join(', ')}] dá para o vazio de um lado (piso só de um lado).`,
+        `Porta ${p.id} de ${q(p.a)} a ${q(p.b)} dá para o vazio de um lado (piso só de um lado).`,
       );
   }
-  const regioes = regioesDoPiso(m);
+  const regioes = regioesDoPiso(original);
   if (regioes.length > 1)
     for (const g of regioes)
       if (!g.portas)
@@ -560,26 +613,38 @@ export function problemasDaPlanta(m: Mapa): string[] {
   return r;
 }
 
-/** Piso em texto, uma linha por fileira de quadrados, com régua de coordenadas. */
+/**
+ * Piso em texto, uma linha por fileira de células, com régua de coordenadas. Na resolução 2 cada caractere é meio
+ * quadrado: a régua mostra o número do quadrado na primeira metade e ":" na segunda, e as linhas da segunda
+ * metade levam ",5".
+ */
 export function pisoEmTexto(m: Mapa): string {
   const bits = lerPisoDesenhado(m);
-  const largura = m.largura;
-  const dezenas = Array.from({ length: largura }, (_, x) =>
-    x % 10 === 0 ? String(Math.floor(x / 10) % 10) : ' ',
+  const r = resolucaoDoPiso(m);
+  const colunas = m.largura * r;
+  const xDa = (c: number): number => Math.floor(c / r);
+  const meia = (c: number): boolean => c % r !== 0;
+  const dezenas = Array.from({ length: colunas }, (_, c) =>
+    !meia(c) && xDa(c) % 10 === 0 ? String(Math.floor(xDa(c) / 10) % 10) : ' ',
   ).join('');
-  const unidades = Array.from({ length: largura }, (_, x) => String(x % 10)).join('');
-  const linhas = [`    ${dezenas}`, `    ${unidades}`];
-  for (let y = 0; y < m.altura; y++) {
+  const unidades = Array.from({ length: colunas }, (_, c) =>
+    meia(c) ? ':' : String(xDa(c) % 10),
+  ).join('');
+  const largo = r === 2 ? 5 : 3;
+  const vazio = ' '.repeat(largo + 1);
+  const linhas = [`${vazio}${dezenas}`, `${vazio}${unidades}`];
+  for (let y = 0; y < m.altura * r; y++) {
     let s = '';
-    for (let x = 0; x < largura; x++) s += bits[y * largura + x] ? '#' : '.';
-    linhas.push(`${String(y).padStart(3, ' ')} ${s}`);
+    for (let x = 0; x < colunas; x++) s += bits[y * colunas + x] ? '#' : '.';
+    const rotulo = meia(y) ? `${xDa(y)},5` : String(xDa(y));
+    linhas.push(`${rotulo.padStart(largo, ' ')} ${s}`);
   }
   return linhas.join('\n');
 }
 
 /** Descrição do estado atual, para o agente (ver_mapa). */
 export function descreverPlanta(m: Mapa): string {
-  const piso = lerPisoDesenhado(m).reduce((s, v) => s + v, 0);
+  const piso = contarPiso(m);
   const regioes = regioesDoPiso(m);
   const finas = m.paredes.filter((w) => !w.auto);
   const auto = m.paredes.filter((w) => w.auto).length;
@@ -589,7 +654,7 @@ export function descreverPlanta(m: Mapa): string {
   const problemas = problemasDaPlanta(m);
   return [
     `Mapa “${m.nome}”: ${m.largura} × ${m.altura} quadrados (x de 0 a ${m.largura}, y de 0 a ${m.altura}; 1 quadrado = 1,5 m).`,
-    `Piso: ${piso} quadrados em ${regioes.length} região(ões) separadas por paredes. Piso em texto (# = piso, . = vazio; coluna = x, linha = y do quadrado):`,
+    `Piso: ${piso} quadrados em ${regioes.length} região(ões) separadas por paredes. Piso em texto (# = piso, . = vazio; coluna = x, linha = y${resolucaoDoPiso(m) === 2 ? '; cada caractere é MEIO quadrado: ":" e ",5" marcam a segunda metade' : ' do quadrado'}):`,
     pisoEmTexto(m),
     `Paredes da borda do piso (automáticas): ${auto} trechos.`,
     `Paredes avulsas (finas, ou que o mestre mexeu; não são refeitas sozinhas): ${finas.length}`,

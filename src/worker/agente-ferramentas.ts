@@ -13,8 +13,22 @@ import {
   type ManifestoDoProjeto,
   type TrechoDoProjeto,
 } from '../shared/projeto-ia';
-import { disco, linha, preencherRetangulo, texto, type Cor, type Imagem } from '../shared/raster';
-import { lerPisoDesenhado } from '../motor/piso-desenhado';
+import {
+  disco,
+  larguraDoTexto,
+  linha,
+  preencherRetangulo,
+  recortarAmpliado,
+  texto,
+  type Cor,
+  type Imagem,
+} from '../shared/raster';
+import {
+  celulasDoPiso,
+  contarPiso,
+  lerPisoDesenhado,
+  resolucaoDoPiso,
+} from '../motor/piso-desenhado';
 import {
   ErroDePlanta,
   MAX_OPERACOES,
@@ -78,12 +92,14 @@ const PONTO = {
   type: 'array',
   items: { type: 'number' },
   description:
-    '[x, y] em linhas do grid (inteiros). (0, 0) é o canto de cima à esquerda; x cresce para a direita, y para baixo.',
+    '[x, y] em linhas do grid: inteiros ou, nos projetos com meio quadrado, meias linhas (ex.: 5.5). (0, 0) é o canto de cima à esquerda; x cresce para a direita, y para baixo.',
 };
 
-const MANUAL = `Como montar o mapa (todas as coordenadas são LINHAS do grid, números inteiros):
+const MANUAL = `Como montar o mapa (todas as coordenadas são LINHAS do grid):
 - O mapa tem largura × altura quadrados; x vai de 0 a largura, y de 0 a altura. O quadrado (x, y) fica entre as linhas x e x+1, y e y+1.
 - Não conte quadrados a olho: use ver_trecho, que mostra 10 × 10 quadrados (mais 1 de contexto em volta) com o número de cada linha escrito nas margens. Leia o número da linha onde a parede ou a borda da sala está.
+- Detalhes finos (portas desenhadas como um traço fino no vão da parede, grades, janelas, alavancas) somem no ver_trecho quando a imagem é pequena. Use ampliar (lupa de 2 a 5 quadrados) em cada parede entre cômodos e em cada cômodo que pareça fechado, antes de concluir que não há porta. Um cômodo sem nenhuma saída quase sempre tem uma porta que você ainda não viu.
+- Meias linhas: em mapas reais é comum a parede ficar no MEIO de um quadrado, e não sobre uma linha. Nos projetos com meio quadrado (abrir_projeto avisa), use x,5: uma parede no meio entre as linhas 5 e 6 está em 5.5. Os tracinhos nas margens de ver_trecho marcam as meias linhas. Para cada parede, olhe se o centro dela está SOBRE a linha numerada ou ENTRE duas linhas; não arredonde. O piso vai até o centro da parede.
 - Piso: operação “piso” com “de” e “ate” = cantos opostos do retângulo (linhas). Ex.: uma sala que ocupa os quadrados de x 2 a 9 e y 3 a 7 é {op:"piso", de:[2,3], ate:[10,8]}. Salas em L ou irregulares = vários retângulos. Corredores também são piso.
 - Paredes da borda do piso (piso encostado no vazio/rocha) nascem sozinhas. NÃO desenhe essas.
 - Quando duas áreas de piso se encostam (sala e corredor lado a lado, duas salas vizinhas), não há parede entre elas até você pôr: use {op:"parede", de, ate} sobre a linha que as separa, menos onde há porta ou passagem aberta.
@@ -108,6 +124,7 @@ const COR_PAREDE: Cor = [255, 150, 0, 255];
 const COR_PORTA: Cor = [40, 120, 255, 255];
 const COR_SECRETA: Cor = [190, 60, 255, 255];
 const COR_COMENTARIO: Cor = [255, 220, 0, 255];
+const COR_GRID: Cor = [0, 255, 255, 90];
 const COR_ROTULO: Cor = [255, 255, 255, 255];
 const FUNDO_ROTULO: Cor = [0, 0, 0, 200];
 
@@ -120,11 +137,24 @@ function desenharPlanta(
   const s = man.pxPorQuadrado;
   const px = (x: number): number => man.margemPx + (x - t.x0) * s;
   const py = (y: number): number => man.margemPx + (y - t.y0) * s;
+  // Grid fraco (os trechos novos vêm sem linhas; nos antigos ele só reforça as que já estão lá).
+  for (let x = t.x0; x <= t.x1; x++)
+    preencherRetangulo(img, px(x), py(t.y0), px(x) + 1, py(t.y1), COR_GRID);
+  for (let y = t.y0; y <= t.y1; y++)
+    preencherRetangulo(img, px(t.x0), py(y), px(t.x1), py(y) + 1, COR_GRID);
   const bits = lerPisoDesenhado(m);
-  for (let y = t.y0; y < t.y1; y++)
-    for (let x = t.x0; x < t.x1; x++)
-      if (bits[y * m.largura + x])
-        preencherRetangulo(img, px(x), py(y), px(x + 1), py(y + 1), COR_PISO);
+  const { r, colunas } = celulasDoPiso(m);
+  for (let cy = t.y0 * r; cy < t.y1 * r; cy++)
+    for (let cx = t.x0 * r; cx < t.x1 * r; cx++)
+      if (bits[cy * colunas + cx])
+        preencherRetangulo(
+          img,
+          px(cx / r),
+          py(cy / r),
+          px((cx + 1) / r),
+          py((cy + 1) / r),
+          COR_PISO,
+        );
   const dentro = (a: Ponto, b: Ponto): boolean =>
     Math.max(a[0], b[0]) >= t.x0 &&
     Math.min(a[0], b[0]) <= t.x1 &&
@@ -214,7 +244,7 @@ function listaDeTrechos(man: ManifestoDoProjeto): string {
 }
 
 function resumo(m: Mapa): string {
-  const piso = lerPisoDesenhado(m).reduce((s, v) => s + v, 0);
+  const piso = contarPiso(m);
   const regioes = regioesDoPiso(m);
   return `${m.largura} × ${m.altura} quadrados; piso: ${piso} quadrados em ${regioes.length} região(ões); paredes: ${m.paredes.length} trechos (${m.paredes.filter((w) => !w.auto).length} avulsas); portas: ${m.portas.length}.`;
 }
@@ -265,6 +295,9 @@ export const FERRAMENTAS: readonly Ferramenta<ContextoDoAgente>[] = [
       const txt = [
         `Projeto ${p.codigo}: “${p.mapa.nome}” (campanha ${p.campanhaNome}).`,
         `Tamanho: ${p.mapa.largura} × ${p.mapa.altura} quadrados (1 quadrado = 1,5 m). Esse tamanho é exato: vem do grid da imagem, confirmado pelo mestre.`,
+        resolucaoDoPiso(p.mapa) === 2
+          ? 'Este projeto tem MEIO QUADRADO de precisão: piso, paredes e portas aceitam meias linhas (ex.: [5.5, 12]).'
+          : 'Este projeto usa só linhas inteiras do grid.',
         `Estado atual: ${resumo(p.mapa)}`,
         comentarios
           ? `Há ${comentarios} comentário(s) do mestre em aberto: veja ver_comentarios.`
@@ -465,6 +498,114 @@ As paredes da borda do piso nascem e somem sozinhas. Até ${MAX_OPERACOES} opera
                 ? `Problemas no mapa:\n${problemas.map((q) => `- ${q}`).join('\n')}`
                 : 'Problemas no mapa: nenhum.',
             ].join('\n'),
+          },
+          { type: 'image', data: base64(png), mimeType: 'image/png' },
+        ],
+      };
+    },
+  },
+  {
+    name: 'ampliar',
+    title: 'Ampliar um ponto da imagem',
+    description:
+      'Lupa: mostra de perto (cerca de 120 px por quadrado) um pedaço de 2 a 5 quadrados de lado em volta do ponto (x, y), com as linhas inteiras do grid (contínuas, numeradas) e as meias linhas (tracejadas). Use para ver detalhes finos que somem no ver_trecho: traços de porta, grades, janelas, se a parede está sobre a linha ou na meia linha. Com planta=true, desenha também a planta atual por cima.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projeto: PROJETO,
+        x: { type: 'number', minimum: 0, description: 'Centro da lupa, em quadrados.' },
+        y: { type: 'number', minimum: 0, description: 'Centro da lupa, em quadrados.' },
+        lado: {
+          type: 'integer',
+          minimum: 2,
+          maximum: 5,
+          description: 'Quadrados de lado (padrão 4).',
+        },
+        planta: { type: 'boolean', description: 'Desenhar a planta atual por cima (padrão não).' },
+      },
+      required: ['projeto', 'x', 'y'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    async executar(args, ctx) {
+      const p = await projeto(ctx, args);
+      const man = await lerManifesto(ctx.env, p);
+      const [qx, qy] = exigirQuadrado(args, p.mapa);
+      const cx = Number(args['x']);
+      const cy = Number(args['y']);
+      const lado = Math.min(5, Math.max(2, Math.round(Number(args['lado'] ?? 4)) || 4));
+      const t = trechoOuErro(man, qx, qy);
+      const bruto = await lerArquivoDoProjeto(ctx.env, p, nomeDoTrecho(t.i, t.j, 'rgbaz'));
+      if (!bruto) throw new ErroFerramenta('A imagem desse trecho não foi encontrada.');
+      const rgba = await inflarRaw(bruto);
+      if (rgba.length !== t.larguraPx * t.alturaPx * 4)
+        throw new ErroFerramenta(
+          'A imagem desse trecho está corrompida. Peça ao usuário para recriar o projeto.',
+        );
+      const img: Imagem = { largura: t.larguraPx, altura: t.alturaPx, rgba };
+      if (args['planta'] === true) desenharPlanta(img, t, man, p.mapa);
+      // Janela em meias linhas, dentro do trecho (que já traz 1 quadrado de contexto).
+      const ladoX = Math.min(lado, t.x1 - t.x0);
+      const ladoY = Math.min(lado, t.y1 - t.y0);
+      const x0 = Math.min(t.x1 - ladoX, Math.max(t.x0, Math.round((cx - ladoX / 2) * 2) / 2));
+      const y0 = Math.min(t.y1 - ladoY, Math.max(t.y0, Math.round((cy - ladoY / 2) * 2) / 2));
+      const s = man.pxPorQuadrado;
+      const z = 3;
+      const M = 34;
+      const out = recortarAmpliado(
+        img,
+        man.margemPx + (x0 - t.x0) * s,
+        man.margemPx + (y0 - t.y0) * s,
+        ladoX * s,
+        ladoY * s,
+        z,
+        M,
+        [32, 32, 32, 255],
+      );
+      const S = s * z;
+      // Linhas fracas por dentro (não podem esconder traços finos do desenho), fortes nas margens.
+      const CIANO: Cor = [0, 255, 255, 70];
+      const CIANO_FRACO: Cor = [0, 255, 255, 55];
+      const MARCA: Cor = [0, 255, 255, 255];
+      const BRANCO: Cor = [255, 255, 255, 255];
+      for (let k = 0; k <= ladoX * 2; k++) {
+        const v = x0 + k / 2;
+        const px = M + Math.round(k * (S / 2));
+        const inteira = Number.isInteger(v);
+        for (let py = M; py < out.altura - M; py++)
+          if (inteira || Math.floor((py - M) / 6) % 2 === 0)
+            preencherRetangulo(out, px, py, px + 1, py + 1, inteira ? CIANO : CIANO_FRACO);
+        const tam = inteira ? 8 : 4;
+        preencherRetangulo(out, px, M - tam, px + 1, M, MARCA);
+        preencherRetangulo(out, px, out.altura - M, px + 1, out.altura - M + tam, MARCA);
+        const rot = inteira ? String(v) : `${Math.floor(v)},5`;
+        const e = inteira ? 2 : 1;
+        const w = larguraDoTexto(rot, e);
+        texto(out, px - w / 2, 4, rot, e, BRANCO);
+        texto(out, px - w / 2, out.altura - M + 8, rot, e, BRANCO);
+      }
+      for (let k = 0; k <= ladoY * 2; k++) {
+        const v = y0 + k / 2;
+        const py = M + Math.round(k * (S / 2));
+        const inteira = Number.isInteger(v);
+        for (let px = M; px < out.largura - M; px++)
+          if (inteira || Math.floor((px - M) / 6) % 2 === 0)
+            preencherRetangulo(out, px, py, px + 1, py + 1, inteira ? CIANO : CIANO_FRACO);
+        const tam = inteira ? 8 : 4;
+        preencherRetangulo(out, M - tam, py, M, py + 1, MARCA);
+        preencherRetangulo(out, out.largura - M, py, out.largura - M + tam, py + 1, MARCA);
+        const rot = inteira ? String(v) : `${Math.floor(v)},5`;
+        const e = inteira ? 2 : 1;
+        const w = larguraDoTexto(rot, e);
+        texto(out, Math.max(1, M / 2 - w / 2), py - 3.5 * e, rot, e, BRANCO);
+        texto(out, out.largura - M / 2 - w / 2, py - 3.5 * e, rot, e, BRANCO);
+      }
+      const png = await codificarPng(out.rgba, out.largura, out.altura, { comprimir: false });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Lupa de x ${x0} a ${x0 + ladoX} e y ${y0} a ${y0 + ladoY} (${S} px por quadrado). Linhas contínuas numeradas = linhas inteiras do grid; tracejadas = meias linhas (,5).${args['planta'] === true ? ' Planta atual desenhada por cima, nas cores do conferir.' : ''}`,
           },
           { type: 'image', data: base64(png), mimeType: 'image/png' },
         ],

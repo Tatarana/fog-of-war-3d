@@ -1,7 +1,8 @@
 /**
  * Piso desenhado (etapa 3a): num mapa sem imagem, o mestre pinta os quadrados que são chão. O piso fica no mapa
- * como um mapa de bits, um bit por quadrado, codificado em base64 (`Mapa.pisoDesenhado`). A aparência vem do
- * tema; trocar o tema não mexe no piso.
+ * como um mapa de bits, um bit por célula, codificado em base64 (`Mapa.pisoDesenhado`). A célula é o quadrado,
+ * ou meio quadrado quando `Mapa.resolucaoPiso` é 2 (projetos de IA). A aparência vem do tema; trocar o tema não
+ * mexe no piso.
  */
 import { novaParede } from './edicao';
 import { CELULAS_POR_QUADRADO } from './leitura/piso';
@@ -31,44 +32,67 @@ function codificar(bits: Uint8Array): string {
   return btoa(bin);
 }
 
-/** Um valor por quadrado (1 = piso), linha a linha, `largura` × `altura`. */
+/** Células por lado de quadrado (1 ou 2). */
+export function resolucaoDoPiso(m: Mapa): 1 | 2 {
+  return m.resolucaoPiso === 2 ? 2 : 1;
+}
+
+/** Colunas e linhas de células do piso desenhado. */
+export function celulasDoPiso(m: Mapa): { r: 1 | 2; colunas: number; linhas: number } {
+  const r = resolucaoDoPiso(m);
+  return { r, colunas: m.largura * r, linhas: m.altura * r };
+}
+
+/** Um valor por célula (1 = piso), linha a linha, `colunas` × `linhas` (ver `celulasDoPiso`). */
 export function lerPisoDesenhado(m: Mapa): Uint8Array {
-  return decodificar(m.pisoDesenhado, m.largura * m.altura);
+  const { colunas, linhas } = celulasDoPiso(m);
+  return decodificar(m.pisoDesenhado, colunas * linhas);
+}
+
+/** O ponto (em quadrados) cai numa célula de piso. */
+export function pisoNoPonto(m: Mapa, bits: Uint8Array, x: number, y: number): boolean {
+  const { r, colunas, linhas } = celulasDoPiso(m);
+  const cx = Math.floor(x * r);
+  const cy = Math.floor(y * r);
+  return cx >= 0 && cy >= 0 && cx < colunas && cy < linhas && bits[cy * colunas + cx] === 1;
 }
 
 export function comPisoDesenhado(m: Mapa, bits: Uint8Array): Mapa {
   return { ...m, pisoDesenhado: codificar(bits) };
 }
 
-/** Quantos quadrados de piso o mapa tem. */
+/** Quantos quadrados de piso o mapa tem (meio quadrado conta 0,25 por célula, na resolução 2). */
 export function contarPiso(m: Mapa): number {
   let n = 0;
   for (const v of lerPisoDesenhado(m)) n += v;
-  return n;
+  const r = resolucaoDoPiso(m);
+  return n / (r * r);
 }
 
-/** Pinta (ou apaga) os quadrados cujo centro cai no retângulo de cantos `a` e `b`, em quadrados. */
+/** Pinta (ou apaga) as células cujo centro cai no retângulo de cantos `a` e `b`, em quadrados. */
 export function pintarRetangulo(m: Mapa, a: Ponto, b: Ponto, piso: boolean): Mapa {
   const bits = lerPisoDesenhado(m);
-  const x0 = Math.max(0, Math.round(Math.min(a[0], b[0])));
-  const x1 = Math.min(m.largura, Math.round(Math.max(a[0], b[0])));
-  const y0 = Math.max(0, Math.round(Math.min(a[1], b[1])));
-  const y1 = Math.min(m.altura, Math.round(Math.max(a[1], b[1])));
-  for (let y = y0; y < y1; y++)
-    for (let x = x0; x < x1; x++) bits[y * m.largura + x] = piso ? 1 : 0;
+  const { r, colunas, linhas } = celulasDoPiso(m);
+  const x0 = Math.max(0, Math.round(Math.min(a[0], b[0]) * r));
+  const x1 = Math.min(colunas, Math.round(Math.max(a[0], b[0]) * r));
+  const y0 = Math.max(0, Math.round(Math.min(a[1], b[1]) * r));
+  const y1 = Math.min(linhas, Math.round(Math.max(a[1], b[1]) * r));
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) bits[y * colunas + x] = piso ? 1 : 0;
   return comPisoDesenhado(m, bits);
 }
 
 /** Pinta (ou apaga) os quadrados a até `raio` quadrados do ponto (ao menos o quadrado sob ele). */
 export function pintarDisco(m: Mapa, x: number, y: number, raio: number, piso: boolean): Mapa {
   const bits = lerPisoDesenhado(m);
-  for (let qy = Math.floor(y - raio); qy <= Math.floor(y + raio); qy++)
-    for (let qx = Math.floor(x - raio); qx <= Math.floor(x + raio); qx++) {
-      if (qx < 0 || qy < 0 || qx >= m.largura || qy >= m.altura) continue;
+  const { r, colunas, linhas } = celulasDoPiso(m);
+  const [cx, cy, cr] = [x * r, y * r, raio * r];
+  for (let qy = Math.floor(cy - cr); qy <= Math.floor(cy + cr); qy++)
+    for (let qx = Math.floor(cx - cr); qx <= Math.floor(cx + cr); qx++) {
+      if (qx < 0 || qy < 0 || qx >= colunas || qy >= linhas) continue;
       const dentro =
-        (qx === Math.floor(x) && qy === Math.floor(y)) ||
-        Math.hypot(qx + 0.5 - x, qy + 0.5 - y) <= raio;
-      if (dentro) bits[qy * m.largura + qx] = piso ? 1 : 0;
+        (qx === Math.floor(cx) && qy === Math.floor(cy)) ||
+        Math.hypot(qx + 0.5 - cx, qy + 0.5 - cy) <= cr;
+      if (dentro) bits[qy * colunas + qx] = piso ? 1 : 0;
     }
   return comPisoDesenhado(m, bits);
 }
@@ -78,10 +102,11 @@ export function redimensionarEmBranco(m: Mapa, largura: number, altura: number):
   const l = Math.max(1, Math.min(LADO_MAXIMO_EM_BRANCO, Math.round(largura)));
   const a = Math.max(1, Math.min(LADO_MAXIMO_EM_BRANCO, Math.round(altura)));
   const antigo = lerPisoDesenhado(m);
-  const novo = new Uint8Array(l * a);
-  for (let y = 0; y < Math.min(a, m.altura); y++)
-    for (let x = 0; x < Math.min(l, m.largura); x++)
-      novo[y * l + x] = antigo[y * m.largura + x] ?? 0;
+  const { r, colunas, linhas } = celulasDoPiso(m);
+  const novo = new Uint8Array(l * r * a * r);
+  for (let y = 0; y < Math.min(a * r, linhas); y++)
+    for (let x = 0; x < Math.min(l * r, colunas); x++)
+      novo[y * l * r + x] = antigo[y * colunas + x] ?? 0;
   return comPisoDesenhado({ ...m, largura: l, altura: a }, novo);
 }
 
@@ -89,11 +114,12 @@ export function redimensionarEmBranco(m: Mapa, largura: number, altura: number):
 export function paredesDoPisoDesenhado(m: Mapa): [Ponto, Ponto][] {
   const k = CELULAS_POR_QUADRADO;
   const bits = lerPisoDesenhado(m);
+  const { r, colunas: cc } = celulasDoPiso(m);
   const colunas = m.largura * k;
   const mascara = new Uint8Array(colunas * m.altura * k);
   for (let y = 0; y < m.altura * k; y++)
     for (let x = 0; x < colunas; x++)
-      mascara[y * colunas + x] = bits[Math.floor(y / k) * m.largura + Math.floor(x / k)] ?? 0;
+      mascara[y * colunas + x] = bits[Math.floor((y * r) / k) * cc + Math.floor((x * r) / k)] ?? 0;
   return paredesDaMascara(mascara, colunas, m.altura * k, 0, 0);
 }
 
@@ -106,11 +132,7 @@ const PASSO_DO_RECORTE = 0.125;
  */
 export function levantarParedes(m: Mapa): Mapa {
   const bits = lerPisoDesenhado(m);
-  const piso = (x: number, y: number): boolean => {
-    const qx = Math.floor(x);
-    const qy = Math.floor(y);
-    return qx >= 0 && qy >= 0 && qx < m.largura && qy < m.altura && bits[qy * m.largura + qx] === 1;
-  };
+  const piso = (x: number, y: number): boolean => pisoNoPonto(m, bits, x, y);
   const paredes: Mapa['paredes'] = [];
   for (const w of m.paredes) {
     const dx = w.b[0] - w.a[0];

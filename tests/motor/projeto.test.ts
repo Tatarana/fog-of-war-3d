@@ -5,9 +5,11 @@ import {
   ErroDePlanta,
   aplicarOperacoes,
   atualizarParede,
+  contarPiso,
   criarMapa,
   descreverPlanta,
   lerPisoDesenhado,
+  pisoEmTexto,
   problemasDaPlanta,
   regioesDoPiso,
   type Mapa,
@@ -136,5 +138,48 @@ describe('tamanho do projeto', () => {
     expect(tamanhoDoProjeto(ref(47.98, 21.57, 14.33))).toEqual({ largura: 28, altura: 22 });
     // Meio quadrado de sobra é mapa de verdade.
     expect(tamanhoDoProjeto(ref(48, 21, 14 - 24))).toEqual({ largura: 28, altura: 23 });
+  });
+});
+
+describe('projeto com meio quadrado (resolução 2)', () => {
+  const meio = (largura = 12, altura = 10): Mapa => ({
+    ...vazio(largura, altura),
+    resolucaoPiso: 2,
+  });
+
+  it('aceita meias linhas: piso, paredes da borda e porta ficam no meio do quadrado', () => {
+    let m = op(meio(), { op: 'piso', de: [1.5, 1], ate: [5, 4.5] });
+    expect(m.resolucaoPiso).toBe(2);
+    expect(contarPiso(m)).toBeCloseTo(3.5 * 3.5);
+    const xs = new Set(m.paredes.flatMap((w) => [w.a[0], w.b[0]]));
+    expect(xs.has(1.5)).toBe(true);
+    expect(m.paredes.every((w) => w.auto)).toBe(true);
+    m = op(
+      m,
+      { op: 'piso', de: [5, 2], ate: [8.5, 3] },
+      { op: 'parede', de: [5, 1], ate: [5, 4.5] },
+    );
+    m = op(m, { op: 'porta', de: [5, 2], ate: [5, 3], tipo: 'grade' });
+    expect(m.portas[0]!.a).toEqual([5, 2]);
+    expect(problemasDaPlanta(m)).toEqual([]);
+    expect(regioesDoPiso(m)).toHaveLength(2);
+    expect(regioesDoPiso(m)[0]!.x0).toBe(1.5);
+    expect(descreverPlanta(m)).toContain('MEIO quadrado');
+    expect(pisoEmTexto(m)).toContain(' 4,5 ');
+  });
+
+  it('recusa um ponto fora das meias linhas e diz como usar', () => {
+    expect(() => op(meio(), { op: 'piso', de: [1.25, 1], ate: [3, 3] })).toThrow(/meias linhas/);
+    expect(() => op(vazio(), { op: 'piso', de: [1.5, 1], ate: [3, 3] })).toThrow(/inteiros/);
+  });
+
+  it('a parede que o mestre mexeu continua quando o agente aumenta a sala', () => {
+    let m = op(meio(), { op: 'piso', de: [1, 1], ate: [4.5, 4] });
+    const w = m.paredes.find((q) => q.a[0] === 1 && q.b[0] === 1)!;
+    m = atualizarParede(m, w.id, { altura: 3 });
+    m = op(m, { op: 'piso', de: [4.5, 1], ate: [6, 4] });
+    expect(m.paredes.some((q) => q.id === w.id && q.altura === 3)).toBe(true);
+    expect(m.paredes.some((q) => q.a[0] === 4.5 && q.b[0] === 4.5)).toBe(false);
+    expect(m.paredes.some((q) => q.a[0] === 6 && q.b[0] === 6)).toBe(true);
   });
 });

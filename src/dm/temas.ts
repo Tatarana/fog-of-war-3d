@@ -2,7 +2,7 @@
  * Desenho do piso de um mapa em branco (etapa 3a), no estilo do tema (etapa 3b). O resultado é uma imagem
  * comum para a mesa, a névoa e a TV, como se fosse a imagem de um mapa importado.
  */
-import { lerPisoDesenhado, temaDoMapa, type Mapa } from '../motor';
+import { celulasDoPiso, lerPisoDesenhado, temaDoMapa, type Mapa } from '../motor';
 
 /** Lado de cada quadrado no desenho, em pixels (menor em mapas grandes, para caber na placa de vídeo). */
 export function pxPorQuadradoDoDesenho(m: Mapa): number {
@@ -36,9 +36,25 @@ export function desenharPisoDoTema(m: Mapa): HTMLCanvasElement {
     ctx.fillRect(x, y, 2 + ruido(i, 4) * 3, 2 + ruido(i, 5) * 3);
   }
   const bits = lerPisoDesenhado(m);
+  const { r, colunas } = celulasDoPiso(m);
+  // Na resolução 2 (meio quadrado), o desenho de cada quadrado com algum piso é recortado pelas células de piso.
+  const temPiso = (qx: number, qy: number): boolean => {
+    for (let dy = 0; dy < r; dy++)
+      for (let dx = 0; dx < r; dx++) if (bits[(qy * r + dy) * colunas + qx * r + dx]) return true;
+    return false;
+  };
+  ctx.save();
+  if (r > 1) {
+    const c = L / r;
+    ctx.beginPath();
+    for (let cy = 0; cy < m.altura * r; cy++)
+      for (let cx = 0; cx < colunas; cx++)
+        if (bits[cy * colunas + cx]) ctx.rect(cx * c, cy * c, c, c);
+    ctx.clip();
+  }
   for (let qy = 0; qy < m.altura; qy++)
     for (let qx = 0; qx < m.largura; qx++) {
-      if (!bits[qy * m.largura + qx]) continue;
+      if (!temPiso(qx, qy)) continue;
       const x = qx * L;
       const y = qy * L;
       if (t.piso === 'lajes') {
@@ -91,5 +107,6 @@ export function desenharPisoDoTema(m: Mapa): HTMLCanvasElement {
         }
       }
     }
+  ctx.restore();
   return canvas;
 }

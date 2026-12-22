@@ -1576,6 +1576,7 @@ async function criarProjeto(original: Blob, nome: string): Promise<void> {
     largura,
     altura,
     pisoDesenhado: '',
+    resolucaoPiso: 2,
     projeto: { codigo: '', referencia: referenciaDoProjeto },
     comentarios: [],
   };

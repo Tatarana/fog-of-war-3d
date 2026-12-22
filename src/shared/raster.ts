@@ -265,3 +265,47 @@ export function texto(
     }
   }
 }
+
+/**
+ * Recorta o retângulo (sx, sy, l, a) de `img`, amplia `z` vezes com interpolação bilinear e põe numa imagem nova
+ * com `margem` pixels de fundo `fundo` em volta.
+ */
+export function recortarAmpliado(
+  img: Imagem,
+  sx: number,
+  sy: number,
+  l: number,
+  a: number,
+  z: number,
+  margem: number,
+  fundo: Cor,
+): Imagem {
+  const largura = Math.round(l * z) + 2 * margem;
+  const altura = Math.round(a * z) + 2 * margem;
+  const rgba = new Uint8Array(largura * altura * 4);
+  for (let i = 0; i < largura * altura; i++) rgba.set(fundo, i * 4);
+  const pega = (x: number, y: number, c: number): number => {
+    const cx = Math.min(img.largura - 1, Math.max(0, x));
+    const cy = Math.min(img.altura - 1, Math.max(0, y));
+    return img.rgba[(cy * img.largura + cx) * 4 + c] ?? 0;
+  };
+  for (let y = 0; y < Math.round(a * z); y++) {
+    const fy = sy + (y + 0.5) / z - 0.5;
+    const y0 = Math.floor(fy);
+    const ty = fy - y0;
+    for (let x = 0; x < Math.round(l * z); x++) {
+      const fx = sx + (x + 0.5) / z - 0.5;
+      const x0 = Math.floor(fx);
+      const tx = fx - x0;
+      const o = ((y + margem) * largura + x + margem) * 4;
+      for (let c = 0; c < 3; c++) {
+        const v =
+          (pega(x0, y0, c) * (1 - tx) + pega(x0 + 1, y0, c) * tx) * (1 - ty) +
+          (pega(x0, y0 + 1, c) * (1 - tx) + pega(x0 + 1, y0 + 1, c) * tx) * ty;
+        rgba[o + c] = Math.round(v);
+      }
+      rgba[o + 3] = 255;
+    }
+  }
+  return { largura, altura, rgba };
+}
