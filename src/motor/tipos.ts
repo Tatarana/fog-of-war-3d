@@ -58,6 +58,11 @@ export interface Parede {
   altura: number;
   material: string;
   andar: number;
+  /**
+   * Parede levantada sozinha pela borda do piso de um projeto de IA (etapa 6). Ela acompanha o piso quando o
+   * agente muda as salas; a que o mestre mexe perde a marca e não é mais refeita.
+   */
+  auto?: boolean;
 }
 
 /** Grade e janela fecham a passagem, mas deixam ver através. */
@@ -145,6 +150,29 @@ export interface Nota {
   andar: number;
 }
 
+/** Comentário que o mestre deixa num ponto do mapa para o agente de IA (etapa 6). Só o mestre e o agente veem. */
+export interface Comentario {
+  id: string;
+  x: number;
+  y: number;
+  texto: string;
+  criadoEm: number;
+  resolvido: boolean;
+  /** Resposta do agente, quando ele trata o comentário. */
+  resposta?: string;
+}
+
+/**
+ * Projeto de IA (etapa 6): o mapa nasce de uma imagem 2D que o agente lê pelas ferramentas do Fog. A imagem
+ * não vira o piso: é a planta que o agente segue e que o mestre pode ver por baixo para conferir.
+ */
+export interface ProjetoIA {
+  /** Código curto que o mestre passa ao agente. */
+  codigo: string;
+  /** A imagem original e o grid confirmado pelo mestre. */
+  referencia: ImagemPiso;
+}
+
 export interface Mapa {
   formato: typeof VERSAO_FORMATO;
   id: string;
@@ -165,4 +193,7 @@ export interface Mapa {
   luzes: Luz[];
   miniaturas: Miniatura[];
   notas: Nota[];
+  /** Só nos projetos de IA. */
+  projeto?: ProjetoIA;
+  comentarios?: Comentario[];
 }

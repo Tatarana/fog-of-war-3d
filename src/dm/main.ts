@@ -22,7 +22,10 @@ import {
   novoId,
   quadradoParaPx,
   realinhar,
+  tamanhoDoProjeto,
   type Alinhamento,
+  type Comentario,
+  type ImagemPiso,
   type Mapa,
   type XY,
 } from '../motor';
@@ -32,6 +35,7 @@ import { desenharMapaDeExemplo } from './exemplo';
 import { detectarGridNoCanvas } from './leitura';
 import { PainelDeLeitura } from './painel-leitura';
 import { desenharPisoDoTema } from './temas';
+import { desenharPreviaDoGrid, gerarArquivosDoProjeto, pisoDoMestre } from './projeto-ia';
 import { carregarImagem, tamanhoQueCabe } from './imagem';
 import { SalaAoVivo } from './ao-vivo';
 import { Mesa3D, SOMBRAS_PADRAO } from './mesa3d';
@@ -80,7 +84,8 @@ function atualizarMiniaturas(m: Mapa | null = mapa): void {
 
 /** Assinatura do piso desenhado de um mapa em branco: muda quando é preciso redesenhar a imagem do piso. */
 let assinaturaDoPiso = '';
-const assinar = (m: Mapa): string => `${m.tema}|${m.largura}x${m.altura}|${m.pisoDesenhado ?? ''}`;
+const assinar = (m: Mapa): string =>
+  `${m.tema}|${m.largura}x${m.altura}|${m.pisoDesenhado ?? ''}|${m.projeto ? `${JSON.stringify(m.comentarios ?? [])}|${referenciaVisivel()}` : ''}`;
 
 /** Mostra um estado do mapa: recompõe a névoa e remonta a cena. */
 function mostrarMapa(m: Mapa): void {
@@ -90,7 +95,7 @@ function mostrarMapa(m: Mapa): void {
     assinaturaDoPiso = assinar(m);
     imagem = desenharPisoDoTema(m);
     if (mudouTamanho) nevoa.iniciar(m);
-    mesa.definirMapa(m, imagem);
+    mesa.definirMapa(m, pisoNaMesa(m));
   }
   nevoa.sincronizar(m);
   nevoa.recompor(m);
@@ -352,6 +357,14 @@ async function exibirMapa(
   imagem = m.piso ? canvas : desenharPisoDoTema(m);
   assinaturaDoPiso = m.piso ? '' : assinar(m);
   imagemOriginal = original;
+  // A imagem original de outro projeto não pode aparecer por baixo deste mapa.
+  if (referenciaDe !== original) {
+    referencia?.close();
+    referencia = null;
+    referenciaDe = null;
+  }
+  comentando = false;
+  document.body.classList.remove('comentando');
   nevoa.iniciar(m);
   if (camadas) await nevoa.carregar(camadas.nevoa, camadas.memoria);
   nevoa.recompor(m);
@@ -365,7 +378,7 @@ async function exibirMapa(
   document.body.classList.toggle('mapa-em-branco', !m.piso);
   painel.hidden = false;
   atualizarMargem();
-  mesa.definirMapa(m, imagem);
+  mesa.definirMapa(m, pisoNaMesa(m));
   atualizarMiniaturas(m);
   mesa.definirVista('isometrica');
   mesa.enquadrar(false);
@@ -559,6 +572,7 @@ async function abrirSalvo(c: string, id: string): Promise<void> {
   });
   salvamento.iniciar(c, fonte.mapa.id, fonte.versao, fonte.pendente);
   status(`“${fonte.mapa.nome}” aberto.`);
+  if (fonte.mapa.projeto) void carregarReferencia();
 }
 
 const ehNevoa = (f: File): boolean => /\.nevoa$/i.test(f.name);
@@ -670,6 +684,7 @@ async function voltarAoInicio(): Promise<void> {
   mapa = null;
   imagem = null;
   imagemOriginal = null;
+  comentando = false;
   cancelarAlinhamento();
   editor.cancelar();
   document.body.classList.remove('com-mapa');
@@ -704,6 +719,8 @@ $('voltar-inicio').addEventListener('click', () => void voltarAoInicio());
 
 const inicio = new TelaInicial($('inicio-conteudo'), {
   abrir: abrirSalvo,
+  novoProjeto: () => arquivoProjeto.click(),
+  projetoDeExemplo: () => void projetoDeExemplo(),
   novoDeImagem: () => arquivo.click(),
   novoExemplo: () => void abrirExemplo(),
   novoEmBranco: () => void abrirEmBranco(),
@@ -1166,6 +1183,7 @@ tela.addEventListener('pointerdown', (e) => {
       if (p) leitura.marcar(p);
     }
     arrastoDoEditor =
+      !comentando &&
       !cantos &&
       !leitura.marcando &&
       !pincelDePiso &&
@@ -1186,7 +1204,8 @@ tela.addEventListener('pointermove', (e) => {
     if (p) mesa.mostrarPrevia(cantos[0], p);
   }
   if (!anterior) {
-    if (!cantos && !leitura.marcando && !pincelDePiso) editor.pairar(e.clientX, e.clientY);
+    if (!cantos && !leitura.marcando && !pincelDePiso && !comentando)
+      editor.pairar(e.clientX, e.clientY);
     return;
   }
   ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1244,7 +1263,10 @@ function soltarPonteiro(e: PointerEvent): void {
       // Um clique num canto, sem arrastar, só o seleciona.
       if (parado) editor.clicar(e.clientX, e.clientY);
     } else if (parado && e.button === 0) {
-      if (cantos) {
+      if (comentando) {
+        const p = mesa.pontoNoChao(e.clientX, e.clientY);
+        if (p) comentarEm(p);
+      } else if (cantos) {
         const p = mesa.pontoNoChao(e.clientX, e.clientY);
         if (p) marcarCanto(p);
       } else if (leitura.marcando) {
@@ -1391,9 +1413,376 @@ function atualizarInterface(): void {
     $('dado-tamanho').textContent = `${mapa.largura} × ${mapa.altura} quadrados`;
   }
   if (mapa && document.activeElement !== nomeMapa) nomeMapa.value = mapa.nome;
+  atualizarPainelDoProjeto();
   mesa.aoMudarCamera?.();
   editor.atualizar();
 }
+
+// ---------- Projeto de IA (etapa 6) ----------
+
+/** Imagem original do projeto aberto, para mostrar por baixo do mapa (só para o mestre). */
+let referencia: ImageBitmap | null = null;
+let referenciaDe: Blob | null = null;
+/** Próximo clique no mapa deixa um comentário para o agente. */
+let comentando = false;
+const mostrarReferencia = $<HTMLInputElement>('mostrar-referencia');
+mostrarReferencia.checked = true;
+
+function referenciaVisivel(): boolean {
+  return mostrarReferencia.checked && !!referencia;
+}
+
+function pisoNaMesa(m: Mapa): HTMLCanvasElement | null {
+  if (!imagem || !m.projeto) return imagem;
+  return pisoDoMestre(imagem, m, referenciaVisivel() ? referencia : null, 0.6);
+}
+
+/** Carrega a imagem original do projeto aberto e redesenha o piso do mestre. */
+async function carregarReferencia(): Promise<void> {
+  const m = mapa;
+  if (!m?.projeto || !imagemOriginal) return;
+  if (referenciaDe !== imagemOriginal) {
+    const origem = imagemOriginal;
+    const bmp = await createImageBitmap(origem);
+    if (imagemOriginal !== origem) return bmp.close();
+    referencia?.close();
+    referencia = bmp;
+    referenciaDe = origem;
+  }
+  redesenharPisoDoMestre();
+}
+
+function redesenharPisoDoMestre(): void {
+  if (!mapa?.projeto) return;
+  assinaturaDoPiso = assinar(mapa);
+  mesa.definirMapa(mapa, pisoNaMesa(mapa));
+}
+
+mostrarReferencia.addEventListener('change', () => {
+  if (mostrarReferencia.checked && !referencia) void carregarReferencia();
+  else redesenharPisoDoMestre();
+});
+
+const dialogoProjeto = $<HTMLDialogElement>('dialogo-projeto');
+
+/** Mostra o grid achado sobre a imagem para o mestre conferir; devolve o nome e o grid confirmados. */
+function confirmarGrid(
+  fonte: ImageBitmap,
+  nome: string,
+  sugerido: Alinhamento,
+  achou: boolean,
+): Promise<{ nome: string; alinhamento: Alinhamento } | null> {
+  const lado = $<HTMLInputElement>('lado-projeto');
+  const ox = $<HTMLInputElement>('origem-x-projeto');
+  const oy = $<HTMLInputElement>('origem-y-projeto');
+  const campoNome = $<HTMLInputElement>('nome-projeto');
+  const arred = (n: number): string => String(Math.round(n * 100) / 100);
+  campoNome.value = nome;
+  lado.value = arred(sugerido.pxPorQuadrado);
+  ox.value = arred(sugerido.origemX);
+  oy.value = arred(sugerido.origemY);
+  const ler = (): Alinhamento | null => {
+    const al = {
+      pxPorQuadrado: Number(lado.value),
+      origemX: Number(ox.value),
+      origemY: Number(oy.value),
+    };
+    return al.pxPorQuadrado >= PX_POR_QUADRADO_MINIMO &&
+      Number.isFinite(al.origemX) &&
+      Number.isFinite(al.origemY)
+      ? al
+      : null;
+  };
+  const desenhar = (): void => {
+    const al = ler();
+    const info = $('tamanho-projeto');
+    if (!al) {
+      info.textContent = 'Lado do quadrado inválido.';
+      return;
+    }
+    desenharPreviaDoGrid(
+      $<HTMLCanvasElement>('previa-projeto'),
+      fonte,
+      al,
+      fonte.width,
+      fonte.height,
+    );
+    const t = tamanhoDoProjeto({
+      chave: '',
+      larguraPx: fonte.width,
+      alturaPx: fonte.height,
+      alinhamento: al,
+    });
+    info.textContent = `${achou ? 'Grid achado na imagem.' : 'Não achei o grid sozinho: ajuste o lado e a origem.'} O mapa terá ${t.largura} × ${t.altura} quadrados (${fonte.width} × ${fonte.height} px).`;
+  };
+  desenhar();
+  for (const c of [lado, ox, oy]) c.oninput = desenhar;
+  dialogoProjeto.showModal();
+  return new Promise((ok) => {
+    const fechar = (r: { nome: string; alinhamento: Alinhamento } | null): void => {
+      $('criar-projeto').onclick = null;
+      $('cancelar-projeto').onclick = null;
+      dialogoProjeto.onclose = null;
+      dialogoProjeto.close();
+      ok(r);
+    };
+    $('criar-projeto').onclick = () => {
+      const al = ler();
+      if (!al) return;
+      fechar({ nome: campoNome.value.trim().slice(0, 80) || nome, alinhamento: al });
+    };
+    $('cancelar-projeto').onclick = () => fechar(null);
+    dialogoProjeto.onclose = () => fechar(null);
+  });
+}
+
+/**
+ * Cria o projeto de IA: o mestre confirma o grid, o mapa é gravado com o piso vazio e a imagem como planta, os
+ * trechos com as coordenadas vão para a nuvem e o código aparece para passar ao agente.
+ */
+async function criarProjeto(original: Blob, nome: string): Promise<void> {
+  const c = campanhaAtual();
+  if (!c) {
+    status('Escolha uma campanha antes de criar um projeto.');
+    return;
+  }
+  status('Abrindo a imagem…');
+  let fonte: ImageBitmap;
+  let img;
+  try {
+    fonte = await createImageBitmap(original);
+    img = await carregarImagem(original, mesa.ladoMaximoDeTextura);
+  } catch {
+    status('Não foi possível abrir a imagem.');
+    return;
+  }
+  const achado = detectarGridNoCanvas(img.canvas, img.larguraPx);
+  const sugerido = achado?.confiavel ? achado.alinhamento : alinhamentoInicial(fonte.width);
+  const ok = await confirmarGrid(fonte, nome, sugerido, !!achado?.confiavel);
+  if (!ok) {
+    fonte.close();
+    status('Projeto cancelado.');
+    return;
+  }
+  const referenciaDoProjeto: ImagemPiso = {
+    chave: novoId(),
+    larguraPx: fonte.width,
+    alturaPx: fonte.height,
+    alinhamento: ok.alinhamento,
+  };
+  const { largura, altura } = tamanhoDoProjeto(referenciaDoProjeto);
+  const m: Mapa = {
+    ...criarMapa(ok.nome),
+    largura,
+    altura,
+    pisoDesenhado: '',
+    projeto: { codigo: '', referencia: referenciaDoProjeto },
+    comentarios: [],
+  };
+  await exibirMapa(m, null, original, null);
+  mesa.definirVista('cima');
+  mesa.enquadrar(false);
+  salvamento.iniciar(c, m.id, 0, true);
+  mostrarReferencia.checked = true;
+  referencia?.close();
+  referencia = fonte;
+  referenciaDe = original;
+  redesenharPisoDoMestre();
+  try {
+    await salvamento.salvar();
+    if (salvamento.estado !== 'salvo') throw new Error('o mapa não foi salvo na nuvem');
+    const { arquivos } = await gerarArquivosDoProjeto(
+      fonte,
+      ok.alinhamento,
+      largura,
+      altura,
+      (f, t) => status(`Preparando os trechos para o agente… ${f} de ${t}`),
+    );
+    let n = 0;
+    for (const [nomeArquivo, dados] of arquivos) {
+      status(`Enviando os trechos… ${++n} de ${arquivos.size}`);
+      await nuvem.enviarArquivoDoProjeto(c, m.id, nomeArquivo, dados);
+    }
+    const { codigo } = await nuvem.registrarProjeto(c, m.id);
+    if (mapa?.id === m.id && mapa.projeto)
+      alterarMapa(
+        { ...mapa, projeto: { ...mapa.projeto, codigo } },
+        `Projeto “${ok.nome}” criado (${largura} × ${altura} quadrados). Código para o agente: ${codigo}.`,
+      );
+    $<HTMLDetailsElement>('painel-projeto').open = true;
+  } catch (e) {
+    status(
+      `Não foi possível preparar o projeto: ${e instanceof Error ? e.message : String(e)}. Tente de novo.`,
+    );
+  }
+}
+
+async function projetoDeExemplo(): Promise<void> {
+  const canvas = desenharMapaDeExemplo();
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'));
+  if (!blob) return;
+  const quando = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  await criarProjeto(blob, `Projeto de exemplo ${quando}`);
+}
+
+const arquivoProjeto = $<HTMLInputElement>('arquivo-projeto');
+arquivoProjeto.addEventListener('change', () => {
+  const f = arquivoProjeto.files?.[0];
+  if (f) void criarProjeto(f, f.name.replace(/\.[^.]+$/, ''));
+  arquivoProjeto.value = '';
+});
+
+function comentarEm(p: XY): void {
+  comentando = false;
+  document.body.classList.remove('comentando');
+  atualizarInterface();
+  if (!mapa?.projeto) return;
+  const texto = window.prompt('Comentário para o agente de IA (o que está errado aqui?):')?.trim();
+  if (!texto) {
+    status('Comentário cancelado.');
+    return;
+  }
+  const novo: Comentario = {
+    id: novoId(),
+    x: Math.round(p.x * 100) / 100,
+    y: Math.round(p.y * 100) / 100,
+    texto: texto.slice(0, 1000),
+    criadoEm: Date.now(),
+    resolvido: false,
+  };
+  const n = (mapa.comentarios ?? []).length + 1;
+  alterarMapa(
+    { ...mapa, comentarios: [...(mapa.comentarios ?? []), novo] },
+    `Comentário C${n} deixado. Peça ao agente para ver os comentários do projeto.`,
+  );
+}
+
+$('comentar').addEventListener('click', () => {
+  comentando = !comentando;
+  document.body.classList.toggle('comentando', comentando);
+  if (comentando) {
+    editor.cancelar();
+    status('Clique no ponto do mapa para deixar o comentário.');
+  }
+  atualizarInterface();
+});
+
+$('copiar-codigo').addEventListener('click', () => {
+  const codigo = mapa?.projeto?.codigo;
+  if (codigo)
+    void navigator.clipboard.writeText(codigo).then(() => status(`Código ${codigo} copiado.`));
+});
+
+function atualizarPainelDoProjeto(): void {
+  const proj = mapa?.projeto;
+  const painelProjeto = $<HTMLDetailsElement>('painel-projeto');
+  painelProjeto.hidden = !proj;
+  if (!proj || !mapa) return;
+  $('codigo-projeto').textContent = proj.codigo || 'preparando…';
+  $('codigo-projeto-frase').textContent = proj.codigo || '…';
+  $('comentar').setAttribute('aria-pressed', String(comentando));
+  const lista = $('lista-comentarios');
+  const comentarios = mapa.comentarios ?? [];
+  const assinatura = JSON.stringify(comentarios);
+  if (lista.dataset.assinatura === assinatura) return;
+  lista.dataset.assinatura = assinatura;
+  lista.replaceChildren(
+    ...comentarios.map((k) => {
+      const li = document.createElement('li');
+      li.append(`${k.texto} — ${k.resolvido ? 'resolvido' : 'em aberto'}`);
+      if (k.resposta) {
+        const r = document.createElement('span');
+        r.className = 'resposta';
+        r.textContent = `Agente: ${k.resposta}`;
+        li.append(r);
+      }
+      const apagar = document.createElement('button');
+      apagar.type = 'button';
+      apagar.className = 'discreto';
+      apagar.textContent = 'Apagar';
+      apagar.addEventListener('click', () => {
+        if (!mapa) return;
+        alterarMapa(
+          { ...mapa, comentarios: (mapa.comentarios ?? []).filter((q) => q.id !== k.id) },
+          'Comentário apagado.',
+        );
+      });
+      li.append(' ', apagar);
+      return li;
+    }),
+  );
+}
+
+/** Acesso do agente: tokens pessoais. */
+async function atualizarTokens(): Promise<void> {
+  const lista = $('lista-tokens');
+  try {
+    const tokens = await nuvem.tokensDoAgente();
+    lista.replaceChildren(
+      ...tokens.map((t) => {
+        const li = document.createElement('li');
+        const uso = t.ultimoUso
+          ? `usado em ${new Date(t.ultimoUso).toLocaleString('pt-BR')}`
+          : 'nunca usado';
+        li.append(`${t.nome} (${uso})`);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = 'Revogar';
+        b.addEventListener('click', () => {
+          if (!window.confirm(`Revogar o token “${t.nome}”? O agente que usa ele perde o acesso.`))
+            return;
+          void nuvem.revogarTokenDoAgente(t.id).then(atualizarTokens);
+        });
+        li.append(b);
+        return li;
+      }),
+    );
+  } catch (e) {
+    lista.replaceChildren(e instanceof Error ? e.message : 'Não foi possível listar os tokens.');
+  }
+}
+$('acesso-agente').addEventListener('toggle', () => {
+  if ($<HTMLDetailsElement>('acesso-agente').open) void atualizarTokens();
+});
+$('criar-token').addEventListener('click', () => {
+  void (async () => {
+    try {
+      const t = await nuvem.criarTokenDoAgente('Agente de IA');
+      const pre = $('token-novo');
+      const endereco = `${location.origin}/mcp`;
+      pre.textContent =
+        `Claude Code (rode no terminal):\nclaude mcp add --transport http fog3d ${endereco} --header "Authorization: Bearer ${t.token}"\n\n` +
+        `Outros clientes MCP: endereço ${endereco} (HTTP), cabeçalho Authorization: Bearer ${t.token}\n\n` +
+        'O token só aparece agora. Guarde-o como uma senha; para cortar o acesso, revogue-o abaixo.';
+      pre.hidden = false;
+      await atualizarTokens();
+    } catch (e) {
+      status(e instanceof Error ? e.message : 'Não foi possível criar o token.');
+    }
+  })();
+});
+
+/**
+ * O agente grava o mapa pela nuvem: com o projeto aberto e nada esperando para salvar, o Modo DM confere a
+ * versão a cada 3 s e, se mudou, troca pelo estado novo (dá para desfazer).
+ */
+async function verificarAgente(): Promise<void> {
+  const m = mapa;
+  const c = campanhaAtual();
+  if (!m?.projeto || !c || document.visibilityState !== 'visible') return;
+  if (!salvamento.ocioso || salvamento.mapaAtual !== m.id) return;
+  const { versao } = await nuvem.versaoDoMapa(c, m.id);
+  if (versao <= salvamento.versaoNaNuvem) return;
+  const remoto = await nuvem.mapa(c, m.id);
+  if (mapa !== m || !salvamento.ocioso) return;
+  historico.registrar(m);
+  mapa = remoto.mapa;
+  salvamento.iniciar(c, m.id, remoto.versao, false);
+  mostrarMapa(mapa);
+  atualizarInterface();
+  status(`O mapa foi atualizado na nuvem pelo agente (versão ${remoto.versao}). Ctrl+Z desfaz.`);
+}
+window.setInterval(() => void verificarAgente().catch(() => undefined), 3000);
 
 atualizarInterface();
 void (async () => {
@@ -1413,4 +1802,15 @@ void (async () => {
 
 // Só no ambiente local: acesso para inspecionar a cena pelo console do navegador.
 if (import.meta.env.DEV)
-  Object.assign(window, { __fog: { mesa, editor, salvamento, nevoa, mapa: () => mapa } });
+  Object.assign(window, {
+    __fog: {
+      mesa,
+      editor,
+      salvamento,
+      nevoa,
+      mapa: () => mapa,
+      alterar: alterarMapa,
+      escondida: (id: string) => escondidas.has(id),
+      comentarEm,
+    },
+  });

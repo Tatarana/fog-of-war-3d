@@ -2,6 +2,7 @@
  * Cliente da API do Worker (parte 1e). Os cookies de sessão vão sozinhos (mesma origem).
  */
 import type { CampanhaResumo, RespostaEu, UsuarioDev } from '../shared/api';
+import type { TokenDoAgente } from '../shared/projeto-ia';
 import type {
   ArquivoDoMapa,
   ConflitoMapa,
@@ -133,6 +134,24 @@ export const nuvem = {
     jsonDe(pedir(`/api/campanhas/${c}/telas`, enviarJson('POST', { codigo, nome }))),
   async desconectarTela(c: string, tela: string): Promise<void> {
     await pedir(`/api/campanhas/${c}/telas/${tela}`, { method: 'DELETE' });
+  },
+  /* ---------- projeto de IA (etapa 6) ---------- */
+  async enviarArquivoDoProjeto(c: string, m: string, nome: string, dados: Blob): Promise<void> {
+    await pedir(`/api/campanhas/${c}/mapas/${m}/projeto/arquivos/${nome}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': dados.type || 'application/octet-stream' },
+      body: dados,
+    });
+  },
+  registrarProjeto: (c: string, m: string): Promise<{ codigo: string }> =>
+    jsonDe(pedir(`/api/campanhas/${c}/mapas/${m}/projeto`, { method: 'POST' })),
+  versaoDoMapa: (c: string, m: string): Promise<{ versao: number }> =>
+    jsonDe(pedir(`/api/campanhas/${c}/mapas/${m}/versao`)),
+  tokensDoAgente: (): Promise<TokenDoAgente[]> => jsonDe(pedir('/api/agente/tokens')),
+  criarTokenDoAgente: (nome: string): Promise<TokenDoAgente & { token: string }> =>
+    jsonDe(pedir('/api/agente/tokens', enviarJson('POST', { nome }))),
+  async revogarTokenDoAgente(id: string): Promise<void> {
+    await pedir(`/api/agente/tokens/${id}`, { method: 'DELETE' });
   },
 };
 

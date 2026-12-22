@@ -35,6 +35,14 @@ const xy = (p: Ponto): XY => ({ x: p[0], y: p[1] });
 const limpar = (v: number): number => Math.round(v * 1e6) / 1e6;
 const pontoLimpo = (p: Ponto): Ponto => [limpar(p[0]), limpar(p[1])];
 
+/** Tira a marca de parede automática (etapa 6): o que o mestre mexe não é refeito pelo agente. */
+function semAuto<T extends Parede | Porta>(el: T): T {
+  if (!('auto' in el)) return el;
+  const resto: Partial<Parede> = { ...el };
+  delete resto.auto;
+  return resto as T;
+}
+
 export function novaParede(a: Ponto, b: Ponto, modelo?: Partial<Parede>): Parede {
   return {
     altura: ALTURA_PAREDE_PADRAO,
@@ -146,7 +154,8 @@ export function moverPontas(mapa: Mapa, refs: readonly RefPonta[], novo: Ponto):
     lista.map((el) => {
       let r = el;
       for (const ref of refs)
-        if (ref.tipo === tipo && ref.id === el.id) r = { ...r, [ref.ponta]: n };
+        // A parede que o mestre mexe deixa de ser automática (etapa 6): o agente não a refaz.
+        if (ref.tipo === tipo && ref.id === el.id) r = semAuto({ ...r, [ref.ponta]: n });
       return r;
     });
   const paredes = mover(mapa.paredes, 'parede').filter(
@@ -188,7 +197,7 @@ export function apagar(mapa: Mapa, tipo: TipoElemento, id: string): Mapa {
 export function atualizarParede(mapa: Mapa, id: string, mudanca: Partial<Parede>): Mapa {
   return {
     ...mapa,
-    paredes: mapa.paredes.map((p) => (p.id === id ? { ...p, ...mudanca, id } : p)),
+    paredes: mapa.paredes.map((p) => (p.id === id ? semAuto({ ...p, ...mudanca, id }) : p)),
   };
 }
 

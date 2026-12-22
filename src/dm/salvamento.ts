@@ -50,6 +50,16 @@ export class Salvamento {
     return this._estado;
   }
 
+  /** Nada esperando para salvar nem sendo enviado: dá para trocar o mapa pela versão da nuvem. */
+  get ocioso(): boolean {
+    return this._estado === 'salvo' && this.agendado === null && this.emAndamento === null;
+  }
+
+  /** Mapa que está sendo salvo agora. */
+  get mapaAtual(): string | null {
+    return this.mapaId;
+  }
+
   get versaoNaNuvem(): number {
     return this.versao;
   }

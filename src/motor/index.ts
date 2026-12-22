@@ -19,3 +19,4 @@ export * from './temas';
 export * from './importar-fow';
 export * from './pecas';
 export * from './luzes';
+export * from './projeto';

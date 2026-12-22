@@ -586,3 +586,49 @@ body.mapa-em-branco #alinhar {
   background: var(--superficie-2);
   border-radius: 6px;
 }
+
+/* Projeto de IA (etapa 6) */
+.codigo-projeto {
+  font-family: ui-monospace, monospace;
+  font-size: 1.25em;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+.lista-comentarios {
+  margin: 6px 0 0;
+  padding-left: 1.6em;
+  display: grid;
+  gap: 6px;
+}
+.lista-comentarios li .resposta {
+  display: block;
+  color: var(--texto-fraco, #a9a6b4);
+  font-size: 0.9em;
+}
+.lista-comentarios li button {
+  font-size: 0.8em;
+}
+.token-novo {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 0.78em;
+  background: var(--superficie-2);
+  padding: 8px;
+  border-radius: 6px;
+  user-select: all;
+}
+.dialogo-projeto {
+  width: min(720px, 94vw);
+}
+.previa-projeto {
+  height: auto;
+  max-height: 60vh;
+  overflow: auto;
+  background: #111;
+}
+.previa-projeto canvas {
+  max-height: none;
+}
+body.comentando .mesa {
+  cursor: crosshair;
+}

@@ -3,7 +3,18 @@
  * notebooks de jogador (etapa 4). Portado do `fog-of-war-cloud`.
  */
 import type { Usuario } from '../shared/api';
+import {
+  criarToken,
+  enviarArquivoDoProjeto,
+  listarTokens,
+  registrarProjeto,
+  revogarToken,
+  usuarioDoToken,
+  versaoDoMapa,
+} from './agente';
+import { FERRAMENTAS, INFO_DO_SERVIDOR } from './agente-ferramentas';
 import { criarCampanha, eu, verCampanha } from './campanhas';
+import { responderMcp } from './mcp/protocolo';
 import { entrarDev, listarUsuariosDev } from './dev';
 import { baixarFoto, enviarFoto } from './fotos';
 import { googleConfigurado, iniciarGoogle, retornoGoogle } from './google';
@@ -87,6 +98,20 @@ const AUTENTICADAS: Rota<Contexto>[] = [
   rota('GET', '/api/campanhas/:id/fotos/:hash', ({ env, usuario }, p) =>
     baixarFoto(env, p['id']!, p['hash']!, usuario),
   ),
+  rota('PUT', '/api/campanhas/:id/mapas/:mapa/projeto/arquivos/:nome', ({ env, req, usuario }, p) =>
+    enviarArquivoDoProjeto(env, req, p['id']!, p['mapa']!, p['nome']!, usuario),
+  ),
+  rota('POST', '/api/campanhas/:id/mapas/:mapa/projeto', ({ env, usuario }, p) =>
+    registrarProjeto(env, p['id']!, p['mapa']!, usuario),
+  ),
+  rota('GET', '/api/campanhas/:id/mapas/:mapa/versao', ({ env, usuario }, p) =>
+    versaoDoMapa(env, p['id']!, p['mapa']!, usuario),
+  ),
+  rota('GET', '/api/agente/tokens', ({ env, usuario }) => listarTokens(env, usuario)),
+  rota('POST', '/api/agente/tokens', ({ env, req, usuario }) => criarToken(env, req, usuario)),
+  rota('DELETE', '/api/agente/tokens/:token', ({ env, usuario }, p) =>
+    revogarToken(env, p['token']!, usuario),
+  ),
   rota('GET', '/api/campanhas/:id/ao-vivo', ({ env, req, usuario }, p) =>
     conectarMestre(env, req, p['id']!, usuario),
   ),
@@ -101,9 +126,25 @@ const AUTENTICADAS: Rota<Contexto>[] = [
   ),
 ];
 
+async function atenderMcp(req: Request, env: Env): Promise<Response> {
+  const usuario = await usuarioDoToken(env, req);
+  if (!usuario)
+    return json(
+      {
+        erro: 'Token do agente ausente ou inválido. Crie um no Fog 3D (painel “Agente de IA”) e envie em Authorization: Bearer.',
+      },
+      401,
+      { 'WWW-Authenticate': 'Bearer realm="fog-of-war-3d"' },
+    );
+  return responderMcp(req, FERRAMENTAS, { env, usuario }, INFO_DO_SERVIDOR);
+}
+
 async function atender(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const { pathname } = url;
+
+  // Agente de IA (etapa 6): MCP com token pessoal, sem cookie. O MCP confere a origem por conta própria.
+  if (pathname === '/mcp') return atenderMcp(req, env);
 
   if (!origemPermitida(req)) return erro(403, 'Origem não permitida.');
 

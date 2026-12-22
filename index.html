@@ -163,6 +163,40 @@
           <input id="nome-mapa" class="texto" type="text" maxlength="80" />
         </label>
         <section id="painel-edicao" aria-live="polite"></section>
+        <details id="painel-projeto" open hidden>
+          <summary>Projeto de IA</summary>
+          <p class="dica">
+            Código do projeto: <strong id="codigo-projeto" class="codigo-projeto">—</strong>
+            <button id="copiar-codigo" type="button" class="discreto">Copiar</button>
+          </p>
+          <p class="dica">
+            No seu agente de IA, diga, por exemplo: “Monta o projeto
+            <span id="codigo-projeto-frase">—</span> do Fog 3D”. As mudanças dele aparecem aqui
+            sozinhas.
+          </p>
+          <label class="linha">
+            <input id="mostrar-referencia" type="checkbox" /> Mostrar a imagem original por baixo
+          </label>
+          <div class="acoes-painel">
+            <button id="comentar" type="button" aria-pressed="false">Comentar no mapa</button>
+          </div>
+          <p class="dica" id="dica-comentario">
+            Clique em Comentar no mapa e depois no ponto: o agente lê o comentário e ajusta.
+          </p>
+          <ol id="lista-comentarios" class="lista-comentarios"></ol>
+          <details id="acesso-agente">
+            <summary>Acesso do agente</summary>
+            <p class="dica">
+              O agente entra com um token seu. Crie um, copie o comando e rode no terminal (Claude
+              Code); para outros clientes, use o endereço e o cabeçalho mostrados.
+            </p>
+            <div class="acoes-painel">
+              <button id="criar-token" type="button">Criar token para o agente</button>
+            </div>
+            <pre id="token-novo" class="token-novo" hidden></pre>
+            <ul id="lista-tokens" class="lista-notebooks"></ul>
+          </details>
+        </details>
         <details id="painel-tv" open>
           <summary>Tela dos jogadores</summary>
           <p class="dica" id="estado-tv">Nenhuma tela aberta.</p>
@@ -424,6 +458,38 @@
       </div>
     </dialog>
     <input id="arquivo-foto" type="file" accept="image/*" hidden />
+
+    <dialog
+      id="dialogo-projeto"
+      class="dialogo-foto dialogo-projeto"
+      aria-labelledby="titulo-projeto"
+    >
+      <h2 id="titulo-projeto">Novo projeto para agente de IA</h2>
+      <p class="dica">
+        Confira o grid: as linhas azuis precisam cair sobre as linhas do mapa. É ele que dá a medida
+        exata do mapa 3D.
+      </p>
+      <div class="previa-foto previa-projeto"><canvas id="previa-projeto"></canvas></div>
+      <label class="linha">
+        <span>Nome</span>
+        <input id="nome-projeto" class="texto" type="text" maxlength="80" />
+      </label>
+      <label class="linha">
+        <span>Lado do quadrado (px)</span>
+        <input id="lado-projeto" type="number" min="4" step="0.01" />
+      </label>
+      <label class="linha">
+        <span>Origem x / y (px)</span>
+        <input id="origem-x-projeto" type="number" step="0.5" />
+        <input id="origem-y-projeto" type="number" step="0.5" />
+      </label>
+      <p class="dica" id="tamanho-projeto"></p>
+      <div class="acoes-painel">
+        <button id="cancelar-projeto" type="button">Cancelar</button>
+        <button id="criar-projeto" type="button" class="principal">Criar projeto</button>
+      </div>
+    </dialog>
+    <input id="arquivo-projeto" type="file" accept="image/*" hidden />
 
     <script type="module" src="/src/dm/main.ts"></script>
   </body>

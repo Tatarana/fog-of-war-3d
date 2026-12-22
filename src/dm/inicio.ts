@@ -12,6 +12,9 @@ export interface AcoesDoInicio {
   novoDeImagem(campanhaId: string): void;
   novoExemplo(campanhaId: string): void;
   novoEmBranco(campanhaId: string): void;
+  /** Projeto de IA (etapa 6): a partir de uma imagem, ou da imagem do mapa de exemplo. */
+  novoProjeto(campanhaId: string): void;
+  projetoDeExemplo(campanhaId: string): void;
   /** Importar um arquivo `.nevoa` do fog-of-war 2D. */
   importarNevoa(campanhaId: string): void;
   /** A lista de mapas de uma campanha apareceu (um mapa recebido do fog-of-war pode entrar agora). */
@@ -262,8 +265,22 @@ export class TelaInicial {
     branco.addEventListener('click', () => this.acoes.novoEmBranco(c.id));
     const doFow = el('button', { type: 'button' }, 'Importar do fog-of-war (.nevoa)');
     doFow.addEventListener('click', () => this.acoes.importarNevoa(c.id));
+    const projeto = el('button', { type: 'button' }, 'Novo projeto para agente de IA');
+    projeto.addEventListener('click', () => this.acoes.novoProjeto(c.id));
+    const projetoExemplo = el(
+      'button',
+      { type: 'button' },
+      'Projeto de IA com a imagem de exemplo',
+    );
+    projetoExemplo.addEventListener('click', () => this.acoes.projetoDeExemplo(c.id));
     filhos.push(
       el('div', { className: 'acoes' }, novo, branco, exemplo, doFow),
+      el('div', { className: 'acoes' }, projeto, projetoExemplo),
+      el(
+        'p',
+        { className: 'dica' },
+        'Projeto de IA: você sobe a imagem do mapa 2D e confirma o grid; depois diz o código do projeto ao seu agente de IA (por exemplo, o Claude Code), que monta o mapa 3D pelas ferramentas do Fog.',
+      ),
       el(
         'p',
         { className: 'dica' },

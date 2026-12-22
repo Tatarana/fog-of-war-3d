@@ -170,6 +170,7 @@ Os testes do motor são portados junto com cada arquivo.
 | **3. Criar e detalhar**    | Mapa do zero, sem imagem; peças estilizadas, temas, tochas com sombra                                                                                                    | O mestre cria uma sala nova e troca o tema sem refazer o mapa  |
 | **4. Notebook de jogador** | Sala ao vivo e pareamento. **Feita**                                                                                                                                     | TV e notebook mostram a mesma cena                             |
 | **5. Miniatura real**      | Foto vira avatar (versão simples). **Feita**                                                                                                                             | Uma miniatura fotografada é reconhecível na mesa               |
+| **6. Agente de IA (MVP)**  | O agente de IA do mestre monta o mapa 3D a partir de uma imagem 2D, pelas ferramentas do Fog (MCP). **Feita** (ver §11)                                                  | O mapa sai fiel à imagem e um comentário do mestre é aplicado  |
 
 A etapa 1 já inclui a luz básica, a câmera e o filtro de segurança. Ela é entregue em partes, cada uma testável no navegador:
 
@@ -294,3 +295,30 @@ A versão completa provavelmente dependerá de um serviço externo, com custo po
 Tudo aprovado: notebook de jogador na etapa 4, pela Cloudflare; paredes da frente à escolha do mestre; nova ordem das etapas; nuvem desde a etapa 1.
 
 **Falta:** 2 ou 3 imagens de mapa reais, fora da campanha reservada, para testar a leitura. Placa de vídeo do PC do mestre. Nenhuma das duas trava o início.
+
+## 11. Agente de IA monta o mapa (etapa 6, MVP)
+
+A leitura automática da etapa 2 não dá conta das imagens reais. Na etapa 6, quem interpreta a imagem é o agente de IA do mestre (Claude, GPT ou outro que fale MCP); o Fog dá as ferramentas para o que a IA faz mal: medida, proporção e coordenadas.
+
+**Fluxo:**
+
+1. **O mestre cria o projeto no Fog** (“Novo projeto para agente de IA”, ou “Projeto de IA com a imagem de exemplo”): sobe a imagem e confirma o grid (achado sozinho pela leitura da etapa 2a). O grid fixa o tamanho do mapa em quadrados; uma sobra de borda menor que 1/4 de quadrado é erro de medida e não vira fileira a mais (`tamanhoDoProjeto`).
+2. **O Fog prepara a imagem para o agente** (`dm/projeto-ia.ts`): trechos de 10 × 10 quadrados (mais 1 de contexto), a 40 px por quadrado, com o grid desenhado e o número de cada linha nas quatro margens, em JPEG (para ver) e em RGBA cru comprimido (para a conferência); uma visão geral com linhas de 5 em 5; um manifesto. Tudo vai para o R2 em `campanhas/{c}/mapas/{m}/projeto/`, e o projeto ganha um código de 6 letras e números (`projetos_ia`).
+3. **O mestre passa o código ao agente.** O agente entra no MCP do Fog (`/mcp`, transporte HTTP, sem estado) com um token pessoal criado no painel “Projeto de IA → Acesso do agente” (guardado só como hash, revogável; o agente age como o mestre, só nos projetos de IA das campanhas onde ele é dono ou mestre).
+4. **O agente monta o mapa** pelas ferramentas (`worker/agente-ferramentas.ts`): `listar_projetos`, `abrir_projeto` (tamanho exato, trechos, manual, visão geral), `ver_trecho`, `medir`, `ver_mapa` (estado atual em texto, com régua), `editar_mapa`, `conferir` (o trecho com a planta desenhada por cima: verde piso, vermelho parede da borda, laranja parede avulsa, azul porta, roxo secreta, amarelo comentário) e `ver_comentarios`. Dúvidas que a imagem não responde, ele pergunta no chat.
+5. **O mestre confere no Fog** (as mudanças do agente aparecem sozinhas: o Modo DM consulta a versão a cada 3 s quando não há nada esperando para salvar; Ctrl+Z desfaz) e deixa comentários em pontos do mapa (“Comentar no mapa”). O agente lê, ajusta e responde cada comentário.
+
+**A planta** (`motor/projeto.ts`) é editada por operações, todas ou nenhuma, sempre em linhas inteiras do grid: `piso` e `vazio` (retângulos), `parede` (avulsa, entre áreas de piso encostadas), `abrir`, `porta` (madeira, ferro, grade, janela ou secreta), `apagar`, `mudar_porta` e `responder_comentario`. O piso é o piso desenhado da etapa 3a, e o 3D usa as texturas do tema: a imagem não vira o chão, mas o mestre pode vê-la por baixo (“Mostrar a imagem original por baixo”), e a TV nunca a recebe. As paredes da borda do piso nascem sozinhas e são marcadas como automáticas; quando o agente muda o piso, só as automáticas em volta dos quadrados mudados são refeitas. Parede que o mestre mexe perde a marca, e o agente edita sempre sobre o estado atual, com o mesmo controle de versão do Modo DM: assim ele não desfaz o que o mestre corrigiu.
+
+**Conferência no Worker:** o desenho por cima e o PNG saem sem biblioteca (`shared/raster.ts`, `shared/png.ts`); o PNG vai sem compressão, que gasta pouca CPU (cerca de 8 ms para um trecho), por causa do limite de CPU por pedido do Worker.
+
+**Validação do MVP** (21/12/2026, ambiente local, imagem de exemplo, 28 × 22 quadrados): um agente Sonnet que só tinha as ferramentas do Fog montou o mapa numa chamada de `editar_mapa` (24 operações) e o conferiu trecho por trecho. Contra o gabarito: tamanho exato, 302 de 302 quadrados de piso, 8 de 8 portas no lugar exato, nenhuma inventada, as 162 arestas de parede certas. O mestre trocou uma porta por ferro à mão e comentou outra (“é secreta”); o agente aplicou o comentário, respondeu e manteve a de ferro. No mapa montado, a miniatura com tocha não vê o goblin atrás da porta fechada e vê com ela aberta; a página do mestre recebeu a edição do agente em menos de 1 s.
+
+**Como ligar o agente:** no Claude Code, `claude mcp add --transport http fog3d <endereço>/mcp --header "Authorization: Bearer <token>"` (o painel mostra o comando pronto). Outros clientes MCP: o mesmo endereço e cabeçalho.
+
+**Limites do MVP:**
+
+- A imagem de exemplo é limpa e alinhada ao grid; mapas reais (pintados, sem grid visível, paredes fora do grid, salas curvas) ainda não foram testados.
+- Só piso, paredes e portas; móveis, luzes, escadas e água ficam para depois.
+- Só com token no cabeçalho: claude.ai e ChatGPT pedem login OAuth, que fica para depois.
+- O transporte segue as revisões do MCP com `initialize` (2025-03-26 a 2025-11-25); a revisão 2026-07-28 ainda não é anunciada.
