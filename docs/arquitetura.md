@@ -254,10 +254,11 @@ O detector atual do `fog-of-war-cloud` só acha linhas escuras retas e serve de 
 
 ### Mapas do fog-of-war 2D
 
-Um mapa do fog-of-war 2D (cloud ou v1) vira mapa 3D de dois jeitos:
+Um mapa do fog-of-war 2D (cloud ou v1) vira mapa 3D de três jeitos:
 
+- **Do fog-of-war**, na lista de mapas: o mestre escolhe um mapa da conta dele no cloud e o servidor do 3D o traz, sem download nem upload. O Worker do cloud expõe a porta interna `Importacao` (um `WorkerEntrypoint`, sem rota HTTP pública), que o 3D chama pelo service binding `FOW` (`src/worker/fow.ts`, rotas `/api/fow/…`). A pessoa é reconhecida pela identidade do login (provedor + `sub`), a mesma nos dois sistemas porque o cliente OAuth é o mesmo; o cloud aplica as regras dele (só dono e mestre). O mapa chega como `.nevoa` e passa pela mesma conversão abaixo. Cada sistema continua com o seu banco: o 3D só lê no momento do import e grava a cópia no próprio banco. Um mapa por vez, de propósito (sem "importar todos"). No ambiente local o binding liga ao cloud local (rodando na pasta dele) e as identidades de teste (`dev`) só valem lá; o cloud de produção as recusa.
 - **Abrir em 3D**, botão no editor do cloud: abre o 3D numa aba nova (`/?de=fow`). O 3D avisa que está pronto e o cloud responde com o `.nevoa` do mapa aberto, pelo navegador (`postMessage`). O cloud só entrega à origem do 3D e à aba que ele abriu; o 3D só aceita da aba que o abriu e da origem do cloud (`localhost:5173` no ambiente local, o endereço de produção no ar). Nenhum servidor participa e os bancos continuam separados. O arquivo recebido fica guardado no aparelho até ser importado, porque o login com o Google recarrega a página e corta a ligação com a aba do cloud.
-- **Importar do fog-of-war (.nevoa)**, na lista de mapas, ou arrastar o arquivo para a janela: aceita também o "Exportar todos".
+- **Importar arquivo .nevoa** (link no grupo Mapa 3D da lista de mapas), ou arrastar o arquivo para a janela: aceita também o "Exportar todos".
 
 A conversão (`motor/importar-fow.ts`) usa o grid calibrado no fog-of-war (sem ele, a leitura da imagem; sem leitura, o mestre alinha depois). Paredes e portas vão como estão; colunas e blocos viram as peças Coluna e Bloco de pedra, com as medidas de cada um, bloqueando a visão; luzes, notas, criaturas e jogadores mantêm o estado; a névoa e a memória vão para o retângulo da imagem. As fotos dos tokens dos jogadores vêm como fotos das miniaturas (etapa 5); criaturas chegam como peões coloridos.
 

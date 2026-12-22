@@ -3,6 +3,7 @@
  * Sem conexão, mostra o que está guardado neste aparelho.
  */
 import type { CampanhaResumo, RespostaEu } from '../shared/api';
+import type { CampanhaDoFow } from '../shared/fow';
 import type { MapaResumo } from '../shared/mapas';
 import { euGuardado, guardarEu, registrosDaCampanha, type RegistroLocal } from './armazenamento';
 import { ErroNuvem, nuvem } from './nuvem';
@@ -17,6 +18,8 @@ export interface AcoesDoInicio {
   projetoDeExemplo(campanhaId: string): void;
   /** Importar um arquivo `.nevoa` do fog-of-war 2D. */
   importarNevoa(campanhaId: string): void;
+  /** Importar um mapa direto do fog-of-war (cloud), escolhido na lista da conta. Devolve se importou. */
+  importarDoFow(campanhaId: string, fowCampanha: string, fowMapa: string): Promise<boolean>;
   /** A lista de mapas de uma campanha apareceu (um mapa recebido do fog-of-war pode entrar agora). */
   campanhaPronta(campanhaId: string): void;
 }
@@ -304,13 +307,18 @@ export class TelaInicial {
       b.addEventListener('click', acao);
       return b;
     };
-    const grupo = (titulo: string, dica: string, ...opcoes: HTMLElement[]) =>
+    const link = (texto: string, acao: () => void) => {
+      const b = el('button', { type: 'button', className: 'link' }, texto);
+      b.addEventListener('click', acao);
+      return b;
+    };
+    const grupo = (titulo: string, dica: string, extras: HTMLElement[], ...opcoes: HTMLElement[]) =>
       el(
         'div',
         { className: 'grupo-criar' },
         el('h4', {}, titulo),
         el('div', { className: 'opcoes' }, ...opcoes),
-        el('p', { className: 'dica' }, dica),
+        el('p', { className: 'dica' }, dica, ...extras.flatMap((e) => [' ', e])),
       );
     filhos.push(
       el(
@@ -323,6 +331,7 @@ export class TelaInicial {
           grupo(
             'Mapa 3D',
             'Também dá para arrastar uma imagem ou um .nevoa para esta janela, ou usar o botão Abrir em 3D no fog-of-war.',
+            [link('Importar arquivo .nevoa', () => this.acoes.importarNevoa(c.id))],
             opcao(
               'A partir de imagem',
               'Sobe um mapa 2D e o Fog monta o 3D',
@@ -331,13 +340,12 @@ export class TelaInicial {
             ),
             opcao('Em branco', 'Desenhe do zero', () => this.acoes.novoEmBranco(c.id)),
             opcao('Exemplo', 'Masmorra pronta para testar', () => this.acoes.novoExemplo(c.id)),
-            opcao('Importar .nevoa', 'Arquivo do fog-of-war 2D', () =>
-              this.acoes.importarNevoa(c.id),
-            ),
+            opcao('Do fog-of-war', 'Escolha um mapa da sua conta', () => void this.telaDoFow(c)),
           ),
           grupo(
             'Com agente de IA',
             'Você sobe a imagem e confirma o grid; seu agente (por exemplo, o Claude Code) monta o 3D pelas ferramentas do Fog.',
+            [],
             opcao('Novo projeto para agente de IA', 'A partir da sua imagem', () =>
               this.acoes.novoProjeto(c.id),
             ),
@@ -350,5 +358,79 @@ export class TelaInicial {
     );
     this.desenhar(...filhos);
     this.acoes.campanhaPronta(c.id);
+  }
+
+  /** Escolher um mapa da conta no fog-of-war (cloud) e trazê-lo direto pelo servidor. */
+  private async telaDoFow(c: CampanhaResumo): Promise<void> {
+    const voltar = el('button', { type: 'button', className: 'discreto' }, 'Voltar');
+    voltar.addEventListener('click', () => void this.telaDeMapas(c));
+    const titulo = el(
+      'div',
+      { className: 'titulo-campanha' },
+      el(
+        'div',
+        {},
+        el('span', { className: 'rotulo' }, `Importar para ${c.nome}`),
+        el('h2', {}, 'Mapas do fog-of-war'),
+      ),
+      voltar,
+    );
+    const situacao = el('p', { className: 'dica' }, 'Buscando os seus mapas no fog-of-war…');
+    this.desenhar(titulo, situacao);
+    let campanhas: CampanhaDoFow[];
+    try {
+      campanhas = await nuvem.campanhasDoFow();
+    } catch (e) {
+      situacao.className = 'aviso';
+      situacao.textContent =
+        e instanceof ErroNuvem ? e.message : 'Não foi possível falar com o fog-of-war.';
+      return;
+    }
+    const comMapas = campanhas.filter((f) => f.mapas.length);
+    if (!comMapas.length) {
+      situacao.textContent = campanhas.length
+        ? 'As suas campanhas no fog-of-war ainda não têm mapas.'
+        : 'Não achei campanhas suas no fog-of-war. Entre lá com a mesma conta Google e confira se você é mestre da campanha.';
+      return;
+    }
+    situacao.textContent =
+      'Escolha um mapa: ele vira um mapa 3D novo nesta campanha, com paredes, portas, miniaturas e a área já explorada. O original no fog-of-war não muda.';
+    const secoes = comMapas.map((f) => {
+      const lista = el('ul', { className: 'lista-mapas' });
+      for (const m of f.mapas) {
+        const importar = el(
+          'button',
+          { type: 'button', className: 'item-mapa', title: `Importar “${m.nome}”` },
+          el('span', { className: 'nome' }, m.nome),
+          el(
+            'span',
+            { className: 'meta' },
+            quando(m.atualizadoEm),
+            el('span', { className: 'acao' }, 'Importar'),
+          ),
+        );
+        importar.addEventListener('click', () => {
+          for (const b of this.conteudo.querySelectorAll<HTMLButtonElement>('.item-mapa'))
+            b.disabled = true;
+          situacao.className = 'dica';
+          situacao.textContent = `Trazendo “${m.nome}” do fog-of-war…`;
+          void this.acoes.importarDoFow(c.id, f.id, m.id).then((ok) => {
+            if (ok) return;
+            for (const b of this.conteudo.querySelectorAll<HTMLButtonElement>('.item-mapa'))
+              b.disabled = false;
+            situacao.className = 'aviso';
+            situacao.textContent = `Não consegui importar “${m.nome}”. Veja a mensagem no rodapé e tente de novo.`;
+          });
+        });
+        lista.append(el('li', {}, importar));
+      }
+      return el(
+        'section',
+        { className: 'secao-inicio' },
+        el('h3', {}, f.nome, el('span', { className: 'contagem' }, String(f.mapas.length))),
+        lista,
+      );
+    });
+    this.desenhar(titulo, situacao, ...secoes);
   }
 }

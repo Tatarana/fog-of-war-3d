@@ -2,6 +2,7 @@
  * Cliente da API do Worker (parte 1e). Os cookies de sessão vão sozinhos (mesma origem).
  */
 import type { CampanhaResumo, RespostaEu, UsuarioDev } from '../shared/api';
+import type { CampanhaDoFow } from '../shared/fow';
 import type { TokenDoAgente } from '../shared/projeto-ia';
 import type {
   ArquivoDoMapa,
@@ -152,6 +153,12 @@ export const nuvem = {
     jsonDe(pedir('/api/agente/tokens', enviarJson('POST', { nome }))),
   async revogarTokenDoAgente(id: string): Promise<void> {
     await pedir(`/api/agente/tokens/${id}`, { method: 'DELETE' });
+  },
+  /** Importar direto do fog-of-war (cloud): campanhas e mapas da pessoa lá. */
+  campanhasDoFow: (): Promise<CampanhaDoFow[]> => jsonDe(pedir('/api/fow/campanhas')),
+  /** Um mapa do fog-of-war em `.nevoa`, trazido pelo servidor. */
+  async mapaDoFow(c: string, m: string): Promise<Blob> {
+    return (await pedir(`/api/fow/campanhas/${c}/mapas/${m}`)).blob();
   },
 };
 

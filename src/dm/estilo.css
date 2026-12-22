@@ -914,3 +914,31 @@ body.comentando .mesa {
     max-width: 100%;
   }
 }
+
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--destaque);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: normal;
+}
+
+button.link:hover:not(:disabled) {
+  background: none;
+  color: var(--texto);
+}
+
+.lista-mapas .item-mapa .acao {
+  padding: 2px 10px;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  color: var(--texto);
+}
+
+.lista-mapas .item-mapa:hover:not(:disabled) .acao {
+  border-color: var(--destaque);
+  color: var(--destaque);
+}

@@ -1,6 +1,24 @@
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
+/** Stand-in da porta `Importacao` do fog-of-war-cloud: a Dona de Teste é mestra de uma campanha. */
+const FOW_FALSO = `
+import { WorkerEntrypoint } from 'cloudflare:workers';
+const dona = (q) => q && q.provedor === 'dev' && q.sub === 'dono';
+export class Importacao extends WorkerEntrypoint {
+  async campanhas(q) {
+    if (!dona(q)) return [];
+    return [{ id: 'c-fow', nome: 'Cripta do cloud', papel: 'mestre',
+      mapas: [{ id: 'm-fow', nome: 'Salão', atualizadoEm: 1767225600000 }] }];
+  }
+  async nevoa(q, c, m) {
+    if (!dona(q) || c !== 'c-fow' || m !== 'm-fow') return null;
+    return new Blob(['NDG1-falso']).stream();
+  }
+}
+export default { fetch: () => new Response('fow-falso') };
+`;
+
 export default defineConfig({
   test: {
     projects: [
@@ -31,6 +49,16 @@ export default defineConfig({
                 GOOGLE_CLIENT_ID: 'cliente-teste.apps.googleusercontent.com',
                 GOOGLE_CLIENT_SECRET: 'segredo-teste',
               },
+              // O fog-of-war (cloud) de mentira: responde como a porta `Importacao` dele.
+              serviceBindings: { FOW: { name: 'fow-falso', entrypoint: 'Importacao' } },
+              workers: [
+                {
+                  name: 'fow-falso',
+                  modules: true,
+                  compatibilityDate: '2026-12-01',
+                  script: FOW_FALSO,
+                },
+              ],
             },
           })),
         ],

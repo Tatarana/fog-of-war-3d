@@ -28,6 +28,10 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Mesa"] }],
 
+  // Importar direto do fog-of-war (cloud): a porta interna `Importacao` do Worker dele. No ambiente local
+  // liga ao cloud local (rodando com `npm run dev` na pasta dele); nunca ao de produção.
+  "services": [{ "binding": "FOW", "service": "fog-of-war", "entrypoint": "Importacao" }],
+
   // Produção (parte 1e-2): recursos próprios, separados do fog-of-war-cloud.
   "env": {
     "production": {
@@ -44,6 +48,7 @@
       "durable_objects": {
         "bindings": [{ "name": "MESA", "class_name": "Mesa" }],
       },
+      "services": [{ "binding": "FOW", "service": "fog-of-war", "entrypoint": "Importacao" }],
       "vars": { "APP_URL": "https://fog-of-war-3d.fog-of-war.workers.dev" },
     },
   },

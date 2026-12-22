@@ -17,6 +17,7 @@ import { criarCampanha, eu, verCampanha } from './campanhas';
 import { responderMcp } from './mcp/protocolo';
 import { entrarDev, listarUsuariosDev } from './dev';
 import { baixarFoto, enviarFoto } from './fotos';
+import { campanhasDoFow, mapaDoFow } from './fow';
 import { googleConfigurado, iniciarGoogle, retornoGoogle } from './google';
 import { ErroHttp, encontrarRota, erro, json, origemPermitida, rota, type Rota } from './http';
 import {
@@ -106,6 +107,10 @@ const AUTENTICADAS: Rota<Contexto>[] = [
   ),
   rota('GET', '/api/campanhas/:id/mapas/:mapa/versao', ({ env, usuario }, p) =>
     versaoDoMapa(env, p['id']!, p['mapa']!, usuario),
+  ),
+  rota('GET', '/api/fow/campanhas', ({ env, usuario, url }) => campanhasDoFow(env, usuario, url)),
+  rota('GET', '/api/fow/campanhas/:id/mapas/:mapa', ({ env, usuario, url }, p) =>
+    mapaDoFow(env, usuario, url, p['id']!, p['mapa']!),
   ),
   rota('GET', '/api/agente/tokens', ({ env, usuario }) => listarTokens(env, usuario)),
   rota('POST', '/api/agente/tokens', ({ env, req, usuario }) => criarToken(env, req, usuario)),

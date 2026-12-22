@@ -662,6 +662,19 @@ async function importarNevoa(arquivo: Blob): Promise<boolean> {
   return true;
 }
 
+/** Traz um mapa direto do fog-of-war (cloud), pelo servidor, e importa como os `.nevoa`. */
+async function importarDoFow(fowCampanha: string, fowMapa: string): Promise<boolean> {
+  status('Trazendo o mapa do fog-of-war…');
+  let arquivo: Blob;
+  try {
+    arquivo = await nuvem.mapaDoFow(fowCampanha, fowMapa);
+  } catch (e) {
+    status(e instanceof ErroNuvem ? e.message : 'Não foi possível trazer o mapa do fog-of-war.');
+    return false;
+  }
+  return importarNevoa(arquivo);
+}
+
 /** Mapa recebido pelo "Abrir em 3D" e ainda não importado: entra assim que houver campanha escolhida. */
 let importandoPendente = false;
 async function importarPendente(): Promise<void> {
@@ -725,6 +738,7 @@ const inicio = new TelaInicial($('inicio-conteudo'), {
   novoExemplo: () => void abrirExemplo(),
   novoEmBranco: () => void abrirEmBranco(),
   importarNevoa: () => arquivoNevoa.click(),
+  importarDoFow: (_c, fowCampanha, fowMapa) => importarDoFow(fowCampanha, fowMapa),
   campanhaPronta: () => void importarPendente(),
 });
 const arquivoNevoa = $<HTMLInputElement>('arquivo-nevoa');
