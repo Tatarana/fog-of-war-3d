@@ -469,6 +469,19 @@
         Confira o grid: as linhas azuis precisam cair sobre as linhas do mapa. É ele que dá a medida
         exata do mapa 3D.
       </p>
+      <div class="linha-marcar">
+        <button id="marcar-quadrado" type="button">Marcar um quadrado</button>
+        <label
+          >Quadrados entre os cliques
+          <input id="quadrados-marcados" type="number" min="1" max="50" step="1" value="1"
+        /></label>
+        <span class="zoom-previa">
+          <button id="zoom-menos-projeto" type="button" title="Afastar a prévia">−</button>
+          <span id="zoom-projeto">1×</span>
+          <button id="zoom-mais-projeto" type="button" title="Aproximar a prévia">+</button>
+        </span>
+      </div>
+      <p class="dica" id="dica-marcar" hidden></p>
       <div class="previa-foto previa-projeto"><canvas id="previa-projeto"></canvas></div>
       <label class="linha">
         <span>Nome</span>
@@ -476,7 +489,11 @@
       </label>
       <label class="linha">
         <span>Lado do quadrado (px)</span>
-        <input id="lado-projeto" type="number" min="4" step="0.01" />
+        <span class="campo-com-botoes">
+          <input id="lado-projeto" type="number" min="4" step="0.01" />
+          <button id="lado-menos-projeto" type="button" title="Diminuir 0,05 px">−</button>
+          <button id="lado-mais-projeto" type="button" title="Aumentar 0,05 px">+</button>
+        </span>
       </label>
       <label class="linha">
         <span>Origem x / y (px)</span>

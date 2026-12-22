@@ -333,6 +333,14 @@ body.com-mapa .vazio {
   font-variant-numeric: tabular-nums;
 }
 
+.campo-com-botoes {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.campo-com-botoes input {
+  width: 6em;
+}
 .linha-marcar {
   margin: 4px 0;
 }
@@ -628,6 +636,30 @@ body.mapa-em-branco #alinhar {
 }
 .previa-projeto canvas {
   max-height: none;
+}
+.previa-projeto.ampliada {
+  place-items: start;
+}
+.previa-projeto.ampliada canvas {
+  max-width: none;
+}
+.previa-projeto.marcando canvas {
+  cursor: crosshair;
+}
+.linha-marcar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.linha-marcar input {
+  width: 4.5em;
+}
+.zoom-previa {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-left: auto;
 }
 body.comentando .mesa {
   cursor: crosshair;

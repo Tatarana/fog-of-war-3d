@@ -8,6 +8,7 @@ import {
   luminanciaRGBA,
   novosPerfis,
   perfisDeBorda,
+  refinarGridPerto,
 } from '../../src/motor';
 
 /** Gerador determinístico, para as imagens de teste saírem sempre iguais. */
@@ -231,5 +232,44 @@ describe('perfis por faixas', () => {
       expect(faixas.x[i]).toBeCloseTo(inteiro.x[i] ?? 0, 2);
     for (let j = 0; j < inteiro.y.length; j++)
       expect(faixas.y[j]).toBeCloseTo(inteiro.y[j] ?? 0, 2);
+  });
+});
+
+describe('refinar o grid marcado pelo mestre', () => {
+  it('chega ao grid exato a partir de cliques imprecisos, mesmo com linhas fracas', () => {
+    const o = {
+      largura: 560,
+      altura: 500,
+      lado: 19.31,
+      ox: 10.1,
+      oy: 5.7,
+      salas: EXEMPLO_AREAS,
+      forcaDaLinha: 0.3,
+      ruido: 8,
+    };
+    const perfis = perfisDeBorda(imagem(o), o.largura, o.altura);
+    // [lado do chute, origem x, origem y]: um quadrado clicado com erro de 1 a 5 px, ou uma sala de 4 quadrados.
+    const chutes: [number, number, number][] = [
+      [20.5, 396, 44],
+      [17.5, 398, 46],
+      [24, 394, 42],
+      [77.9 / 4, 12, 111],
+    ];
+    for (const [lado, ox, oy] of chutes) {
+      const r = refinarGridPerto(perfis, { pxPorQuadrado: lado, origemX: ox, origemY: oy });
+      expect(r).not.toBeNull();
+      expect(Math.abs(r!.alinhamento.pxPorQuadrado - o.lado)).toBeLessThan(0.05);
+      const erro = (a: number, b: number): number => {
+        const d = (((a - b) % o.lado) + o.lado) % o.lado;
+        return Math.min(d, o.lado - d);
+      };
+      expect(erro(r!.alinhamento.origemX, o.ox)).toBeLessThan(1);
+      expect(erro(r!.alinhamento.origemY, o.oy)).toBeLessThan(1);
+    }
+  });
+
+  it('recusa um chute pequeno demais', () => {
+    const perfis = { x: new Float64Array(100), y: new Float64Array(100) };
+    expect(refinarGridPerto(perfis, { pxPorQuadrado: 2, origemX: 0, origemY: 0 })).toBeNull();
   });
 });

@@ -185,17 +185,30 @@ export function desenharPreviaDoGrid(
   al: Alinhamento,
   larguraPx: number,
   alturaPx: number,
-): void {
-  const escala = Math.min(1, 900 / Math.max(larguraPx, alturaPx));
+  zoom = 1,
+  marca?: { x: number; y: number } | null,
+): number {
+  const escala = Math.min(1, 900 / Math.max(larguraPx, alturaPx)) * zoom;
   destino.width = Math.round(larguraPx * escala);
   destino.height = Math.round(alturaPx * escala);
   const ctx = destino.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return escala;
+  ctx.imageSmoothingEnabled = zoom <= 1;
   ctx.drawImage(fonte, 0, 0, destino.width, destino.height);
   ctx.strokeStyle = 'rgba(0,255,255,0.8)';
   ctx.lineWidth = 1;
   const p = al.pxPorQuadrado * escala;
-  if (p < 2) return;
+  const marcar = (): void => {
+    if (!marca) return;
+    ctx.fillStyle = '#ffcc00';
+    ctx.beginPath();
+    ctx.arc(marca.x * escala, marca.y * escala, 4, 0, 2 * Math.PI);
+    ctx.fill();
+  };
+  if (p < 2) {
+    marcar();
+    return escala;
+  }
   const ox = al.origemX * escala;
   const oy = al.origemY * escala;
   ctx.beginPath();
@@ -208,6 +221,8 @@ export function desenharPreviaDoGrid(
     ctx.lineTo(destino.width, Math.round(y) + 0.5);
   }
   ctx.stroke();
+  marcar();
+  return escala;
 }
 
 /**

@@ -32,7 +32,7 @@ import {
 import type { ModoCorte } from './corte';
 import { Editor, type Ferramenta } from './editor';
 import { desenharMapaDeExemplo } from './exemplo';
-import { detectarGridNoCanvas } from './leitura';
+import { detectarGridNoCanvas, refinarGridNoCanvas } from './leitura';
 import { PainelDeLeitura } from './painel-leitura';
 import { desenharPisoDoTema } from './temas';
 import { desenharPreviaDoGrid, gerarArquivosDoProjeto, pisoDoMestre } from './projeto-ia';
@@ -1468,6 +1468,7 @@ const dialogoProjeto = $<HTMLDialogElement>('dialogo-projeto');
 /** Mostra o grid achado sobre a imagem para o mestre conferir; devolve o nome e o grid confirmados. */
 function confirmarGrid(
   fonte: ImageBitmap,
+  leitura: HTMLCanvasElement,
   nome: string,
   sugerido: Alinhamento,
   achou: boolean,
@@ -1493,6 +1494,16 @@ function confirmarGrid(
       ? al
       : null;
   };
+  const previa = $<HTMLCanvasElement>('previa-projeto');
+  const caixa = previa.parentElement!;
+  const dica = $('dica-marcar');
+  let zoom = 1;
+  let escala = 1;
+  let marcando = false;
+  let primeiro: { x: number; y: number } | null = null;
+  let origemDoGrid = achou
+    ? 'Grid achado na imagem.'
+    : 'Não achei o grid sozinho: use “Marcar um quadrado” ou ajuste o lado e a origem.';
   const desenhar = (): void => {
     const al = ler();
     const info = $('tamanho-projeto');
@@ -1500,21 +1511,90 @@ function confirmarGrid(
       info.textContent = 'Lado do quadrado inválido.';
       return;
     }
-    desenharPreviaDoGrid(
-      $<HTMLCanvasElement>('previa-projeto'),
-      fonte,
-      al,
-      fonte.width,
-      fonte.height,
-    );
+    escala = desenharPreviaDoGrid(previa, fonte, al, fonte.width, fonte.height, zoom, primeiro);
+    caixa.classList.toggle('ampliada', zoom > 1);
+    previa.style.width = zoom > 1 ? `${previa.width}px` : '';
+    $('zoom-projeto').textContent = `${zoom}×`;
     const t = tamanhoDoProjeto({
       chave: '',
       larguraPx: fonte.width,
       alturaPx: fonte.height,
       alinhamento: al,
     });
-    info.textContent = `${achou ? 'Grid achado na imagem.' : 'Não achei o grid sozinho: ajuste o lado e a origem.'} O mapa terá ${t.largura} × ${t.altura} quadrados (${fonte.width} × ${fonte.height} px).`;
+    info.textContent = `${origemDoGrid} O mapa terá ${t.largura} × ${t.altura} quadrados (${fonte.width} × ${fonte.height} px).`;
   };
+  const avisar = (texto: string | null): void => {
+    dica.hidden = !texto;
+    dica.textContent = texto ?? '';
+  };
+  const pararDeMarcar = (): void => {
+    marcando = false;
+    primeiro = null;
+    caixa.classList.remove('marcando');
+  };
+  $('marcar-quadrado').onclick = () => {
+    marcando = true;
+    primeiro = null;
+    caixa.classList.add('marcando');
+    if (zoom === 1 && Math.max(fonte.width, fonte.height) < 1400) zoom = 2;
+    avisar(
+      'Clique num canto de um quadrado (de preferência onde as linhas do piso se cruzam) e depois no canto oposto. Se marcar uma sala inteira, diga quantos quadrados ela tem de lado em “Quadrados entre os cliques”.',
+    );
+    desenhar();
+  };
+  previa.onclick = (e) => {
+    if (!marcando) return;
+    const r = previa.getBoundingClientRect();
+    const p = {
+      x: (((e.clientX - r.left) / r.width) * previa.width) / escala,
+      y: (((e.clientY - r.top) / r.height) * previa.height) / escala,
+    };
+    if (!primeiro) {
+      primeiro = p;
+      avisar('Agora clique no canto oposto.');
+      desenhar();
+      return;
+    }
+    const n = Math.max(1, Math.round(Number($<HTMLInputElement>('quadrados-marcados').value) || 1));
+    const chute: Alinhamento = {
+      pxPorQuadrado: Math.max(Math.abs(p.x - primeiro.x), Math.abs(p.y - primeiro.y)) / n,
+      origemX: Math.min(p.x, primeiro.x),
+      origemY: Math.min(p.y, primeiro.y),
+    };
+    pararDeMarcar();
+    if (chute.pxPorQuadrado < PX_POR_QUADRADO_MINIMO) {
+      avisar('Os dois cliques ficaram perto demais. Marque os cantos opostos de um quadrado.');
+      desenhar();
+      return;
+    }
+    const fino = refinarGridNoCanvas(leitura, fonte.width, chute);
+    const al = fino && fino.confianca >= 0.08 ? fino.alinhamento : chute;
+    lado.value = arred(al.pxPorQuadrado);
+    ox.value = arred(al.origemX);
+    oy.value = arred(al.origemY);
+    origemDoGrid =
+      fino && fino.confianca >= 0.08
+        ? 'Grid ajustado pelo quadrado que você marcou.'
+        : 'Grid pelo quadrado que você marcou (não deu para refinar pela imagem: confira).';
+    avisar(
+      'Confira se as linhas azuis caem sobre as linhas do mapa. Se não, marque de novo ou ajuste o lado com − e +.',
+    );
+    desenhar();
+  };
+  const mudarZoom = (z: number): void => {
+    zoom = Math.min(4, Math.max(1, z));
+    desenhar();
+  };
+  $('zoom-mais-projeto').onclick = () => mudarZoom(zoom * 2);
+  $('zoom-menos-projeto').onclick = () => mudarZoom(zoom / 2);
+  const mudarLado = (d: number): void => {
+    lado.value = arred(Number(lado.value) + d);
+    desenhar();
+  };
+  $('lado-menos-projeto').onclick = () => mudarLado(-0.05);
+  $('lado-mais-projeto').onclick = () => mudarLado(0.05);
+  pararDeMarcar();
+  avisar(null);
   desenhar();
   for (const c of [lado, ox, oy]) c.oninput = desenhar;
   dialogoProjeto.showModal();
@@ -1558,7 +1638,7 @@ async function criarProjeto(original: Blob, nome: string): Promise<void> {
   }
   const achado = detectarGridNoCanvas(img.canvas, img.larguraPx);
   const sugerido = achado?.confiavel ? achado.alinhamento : alinhamentoInicial(fonte.width);
-  const ok = await confirmarGrid(fonte, nome, sugerido, !!achado?.confiavel);
+  const ok = await confirmarGrid(fonte, img.canvas, nome, sugerido, !!achado?.confiavel);
   if (!ok) {
     fonte.close();
     status('Projeto cancelado.');

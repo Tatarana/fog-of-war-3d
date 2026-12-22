@@ -302,7 +302,7 @@ A leitura automática da etapa 2 não dá conta das imagens reais. Na etapa 6, q
 
 **Fluxo:**
 
-1. **O mestre cria o projeto no Fog** (“Novo projeto para agente de IA”, ou “Projeto de IA com a imagem de exemplo”): sobe a imagem e confirma o grid (achado sozinho pela leitura da etapa 2a). O grid fixa o tamanho do mapa em quadrados; uma sobra de borda menor que 1/4 de quadrado é erro de medida e não vira fileira a mais (`tamanhoDoProjeto`).
+1. **O mestre cria o projeto no Fog** (“Novo projeto para agente de IA”, ou “Projeto de IA com a imagem de exemplo”): sobe a imagem e confirma o grid (achado sozinho pela leitura da etapa 2a). Quando o detector erra ou não acha, o mestre clica em “Marcar um quadrado” e em dois cantos opostos de um quadrado (ou de uma sala, dizendo quantos quadrados ela tem); o Fog refina o lado a até 15% do clique, ou 35% com sementes espalhadas se o encaixe for fraco, e põe a origem na linha mais perto do clique (`refinarGridPerto`). No mapa real, dois cliques com erro de 1 a 5 px deram 19,32 px, contra 19,31 medidos à mão. O grid fixa o tamanho do mapa em quadrados; uma sobra de borda menor que 1/4 de quadrado é erro de medida e não vira fileira a mais (`tamanhoDoProjeto`).
 2. **O Fog prepara a imagem para o agente** (`dm/projeto-ia.ts`): trechos de 10 × 10 quadrados (mais 1 de contexto), a 40 px por quadrado, com o número de cada linha (e um tracinho em cada meia linha) nas quatro margens, em JPEG com o grid desenhado (para ver) e em RGBA cru comprimido sem as linhas do grid (para a lupa e a conferência, que desenham as suas); uma visão geral com linhas de 5 em 5; um manifesto. Tudo vai para o R2 em `campanhas/{c}/mapas/{m}/projeto/`, e o projeto ganha um código de 6 letras e números (`projetos_ia`).
 3. **O mestre passa o código ao agente.** O agente entra no MCP do Fog (`/mcp`, transporte HTTP, sem estado) com um token pessoal criado no painel “Projeto de IA → Acesso do agente” (guardado só como hash, revogável; o agente age como o mestre, só nos projetos de IA das campanhas onde ele é dono ou mestre).
 4. **O agente monta o mapa** pelas ferramentas (`worker/agente-ferramentas.ts`): `listar_projetos`, `abrir_projeto` (tamanho exato, trechos, manual, visão geral), `ver_trecho`, `ampliar` (lupa: 2 a 5 quadrados a 120 px por quadrado, com linhas e meias linhas numeradas, para traços finos de porta, grades e paredes na meia linha), `medir`, `ver_mapa` (estado atual em texto, com régua), `editar_mapa`, `conferir` (o trecho com a planta desenhada por cima: verde piso, vermelho parede da borda, laranja parede avulsa, azul porta, roxo secreta, amarelo comentário) e `ver_comentarios`. Dúvidas que a imagem não responde, ele pergunta no chat.
@@ -328,7 +328,7 @@ A leitura automática da etapa 2 não dá conta das imagens reais. Na etapa 6, q
 
 - Testado com a imagem de exemplo e com um mapa real; falta variedade (mapas sem grid nenhum, paredes na diagonal, salas curvas).
 - Cavernas orgânicas e passagens mais estreitas que meio quadrado ficam de fora (o agente pergunta ao mestre).
-- O detector de grid falha quando as linhas do piso são fracas: o mestre ajusta o lado e a origem no diálogo.
+
 - Só piso, paredes e portas; móveis, luzes, escadas e água ficam para depois.
 - Só com token no cabeçalho: claude.ai e ChatGPT pedem login OAuth, que fica para depois.
 - O transporte segue as revisões do MCP com `initialize` (2025-03-26 a 2025-11-25); a revisão 2026-07-28 ainda não é anunciada.

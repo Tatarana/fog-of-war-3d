@@ -15,6 +15,8 @@ import {
   type Ponto,
   detectarGridPelosPerfis,
   escalarAlinhamento,
+  refinarGridPerto,
+  type Alinhamento,
   novosPerfis,
   type GridDetectado,
   type Perfis,
@@ -36,6 +38,22 @@ export function perfisDoCanvas(canvas: HTMLCanvasElement): Perfis | null {
     anterior = acumularFaixa(perfis, dados, largura, y0, linhas, anterior);
   }
   return perfis;
+}
+
+/**
+ * Refina o grid que o mestre marcou com dois cliques (`chute`, em px da imagem original). `canvas` pode ser uma
+ * cópia reduzida da imagem.
+ */
+export function refinarGridNoCanvas(
+  canvas: HTMLCanvasElement,
+  larguraOriginal: number,
+  chute: Alinhamento,
+): GridDetectado | null {
+  const perfis = perfisDoCanvas(canvas);
+  if (!perfis) return null;
+  const f = larguraOriginal / canvas.width;
+  const r = refinarGridPerto(perfis, escalarAlinhamento(chute, 1 / f));
+  return r && { alinhamento: escalarAlinhamento(r.alinhamento, f), confianca: r.confianca };
 }
 
 /** Acha o grid da imagem do mapa, já em px da imagem original. */

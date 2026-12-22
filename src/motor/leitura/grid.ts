@@ -281,6 +281,7 @@ function refinarPelaFase(
   y: Float64Array,
   lado: number,
   janela: number,
+  faixa = 0.05,
 ): { lado: number; faseX: number; faseY: number; nitidez: number } {
   const px = passaAlta(x, janela);
   const py = passaAlta(y, janela);
@@ -298,7 +299,7 @@ function refinarPelaFase(
     return melhor;
   };
   // Grosso (±5%, cobre o erro da busca na cópia reduzida e de picos que caem entre dois pixels), médio e fino.
-  const grosso = varrer(lado, lado * 0.002, 25);
+  const grosso = varrer(lado, lado * 0.002, Math.round(faixa / 0.002));
   const medio = varrer(grosso, lado * 0.0004, 5);
   const l = varrer(medio, lado * 0.00005, 8);
   const cx = componente(px, l);
@@ -356,5 +357,46 @@ export function escalarAlinhamento(al: Alinhamento, fator: number): Alinhamento 
     pxPorQuadrado: al.pxPorQuadrado * fator,
     origemX: al.origemX * fator,
     origemY: al.origemY * fator,
+  };
+}
+
+/** Quanto o chute pode errar o lado no refino a partir dos cliques do mestre (fração do lado). */
+export const FAIXA_DO_REFINO = 0.15;
+const FAIXA_LARGA_DO_REFINO = 0.35;
+const NITIDEZ_BOA_NO_REFINO = 0.12;
+
+/**
+ * Refina um grid aproximado (o mestre marcou um quadrado na imagem): procura o lado que mais concentra as bordas
+ * da imagem a até `FAIXA_DO_REFINO` do chute e põe a origem na linha mais perto do ponto clicado. Devolve
+ * `null` se o chute for pequeno demais para medir.
+ */
+export function refinarGridPerto(perfis: Perfis, chute: Alinhamento): GridDetectado | null {
+  if (!(chute.pxPorQuadrado >= LADO_MINIMO_DETECTAVEL / 2)) return null;
+  const x = preparar(perfis.x);
+  const y = preparar(perfis.y);
+  let fino = refinarPelaFase(x, y, chute.pxPorQuadrado, 6, FAIXA_DO_REFINO);
+  // Encaixe fraco: o clique pode ter errado mais (quadrado pequeno na tela). Tenta uma faixa maior.
+  if (fino.nitidez < NITIDEZ_BOA_NO_REFINO) {
+    // Sementes espalhadas pela faixa larga, cada uma com busca curta; vence a que mais concentra as bordas
+    // na componente fundamental (a soma dos harmônicos favorece lados errados que coincidem com outras bordas).
+    for (let k = -3; k <= 3; k++) {
+      if (k === 0) continue;
+      const semente = chute.pxPorQuadrado * (1 + (k * FAIXA_LARGA_DO_REFINO) / 3);
+      const r = refinarPelaFase(x, y, semente, 6, FAIXA_LARGA_DO_REFINO / 6);
+      if (r.nitidez > fino.nitidez) fino = r;
+    }
+  }
+  const l = fino.lado;
+  const perto = (fase: number, clique: number): number => {
+    const o = fase + Math.round((clique - fase) / l) * l;
+    return ((o % l) + l) % l;
+  };
+  return {
+    alinhamento: {
+      pxPorQuadrado: l,
+      origemX: perto(fino.faseX, chute.origemX),
+      origemY: perto(fino.faseY, chute.origemY),
+    },
+    confianca: fino.nitidez,
   };
 }
