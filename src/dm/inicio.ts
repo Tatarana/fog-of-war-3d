@@ -80,7 +80,9 @@ export class TelaInicial {
   }
 
   private desenhar(...filhos: Node[]): void {
-    const avisos: Node[] = [];
+    const topo = el('header', { className: 'topo-inicio' }, el('h1', {}, 'Fog of War 3D'));
+    if (this.eu && this.eu.usuario) topo.append(this.cabecalhoDoUsuario());
+    const avisos: Node[] = [topo];
     if (this.semConexao)
       avisos.push(
         el(
@@ -140,13 +142,19 @@ export class TelaInicial {
         .then(() => {
           guardarEu(null);
           localStorage.removeItem(CHAVE_CAMPANHA);
+          this.eu = null;
           return this.mostrar();
         });
     });
     return el(
       'div',
       { className: 'usuario' },
-      el('span', {}, u ? `${u.nome} · ${u.email}` : ''),
+      el(
+        'div',
+        { className: 'quem' },
+        el('span', { className: 'nome' }, u?.nome ?? ''),
+        el('span', { className: 'email' }, u?.email ?? ''),
+      ),
       sair,
     );
   }
@@ -155,7 +163,7 @@ export class TelaInicial {
     const eu = this.eu;
     if (!eu) return;
     const campanhas = eu.campanhas.filter((c) => c.papel !== 'jogador');
-    const filhos: Node[] = [this.cabecalhoDoUsuario(), el('h2', {}, 'Campanhas')];
+    const filhos: Node[] = [el('h2', {}, 'Campanhas')];
     if (!campanhas.length)
       filhos.push(el('p', { className: 'dica' }, 'Você ainda não mestra nenhuma campanha.'));
     const lista = el('ul', { className: 'lista' });
@@ -216,75 +224,128 @@ export class TelaInicial {
       else if (ja && r.pendente) ja.pendente = true;
     }
 
-    const trocar = el('button', { type: 'button', className: 'discreto' }, 'Trocar de campanha');
+    const trocar = el('button', { type: 'button', className: 'discreto' }, 'Trocar');
     trocar.addEventListener('click', () => {
       localStorage.removeItem(CHAVE_CAMPANHA);
       this.campanha = null;
       this.telaDeCampanhas();
     });
     const filhos: Node[] = [
-      this.cabecalhoDoUsuario(),
-      el('div', { className: 'titulo-campanha' }, el('h2', {}, c.nome), trocar),
+      el(
+        'div',
+        { className: 'titulo-campanha' },
+        el('div', {}, el('span', { className: 'rotulo' }, 'Campanha'), el('h2', {}, c.nome)),
+        trocar,
+      ),
     ];
-    const lista = el('ul', { className: 'lista' });
+
     const ordenados = [...itens.values()].sort((a, b) => b.atualizadoEm - a.atualizadoEm);
-    for (const m of ordenados) {
-      const abrir = el('button', { type: 'button', className: 'nome-mapa' }, m.nome);
-      abrir.addEventListener('click', () => void this.acoes.abrir(c.id, m.id));
-      const info = el(
-        'span',
-        { className: 'dica' },
-        `${quando(m.atualizadoEm)}${m.pendente ? ' · a enviar' : ''}`,
-      );
-      const apagar = el('button', { type: 'button', className: 'discreto' }, 'Apagar');
-      apagar.disabled = this.semConexao;
-      apagar.addEventListener('click', () => {
-        if (!window.confirm(`Apagar o mapa "${m.nome}"? Não dá para desfazer.`)) return;
-        void nuvem.apagarMapa(c.id, m.id).then(() => this.telaDeMapas(c));
-      });
-      lista.append(el('li', {}, abrir, info, apagar));
-    }
+    const secaoMapas = el(
+      'section',
+      { className: 'secao-inicio' },
+      el(
+        'h3',
+        {},
+        'Mapas',
+        el('span', { className: 'contagem' }, ordenados.length ? String(ordenados.length) : ''),
+      ),
+    );
     if (!ordenados.length)
-      filhos.push(
+      secaoMapas.append(
         el(
           'p',
-          { className: 'dica' },
-          'Nenhum mapa ainda. Comece por uma imagem ou por um mapa em branco.',
+          { className: 'lista-vazia' },
+          'Nenhum mapa ainda. Comece por uma imagem, um mapa em branco ou um projeto de IA.',
         ),
       );
-    filhos.push(lista);
-    const novo = el(
-      'button',
-      { type: 'button', className: 'principal' },
-      'Novo mapa a partir de imagem',
-    );
-    novo.addEventListener('click', () => this.acoes.novoDeImagem(c.id));
-    const exemplo = el('button', { type: 'button' }, 'Mapa de exemplo');
-    exemplo.addEventListener('click', () => this.acoes.novoExemplo(c.id));
-    const branco = el('button', { type: 'button' }, 'Mapa em branco');
-    branco.addEventListener('click', () => this.acoes.novoEmBranco(c.id));
-    const doFow = el('button', { type: 'button' }, 'Importar do fog-of-war (.nevoa)');
-    doFow.addEventListener('click', () => this.acoes.importarNevoa(c.id));
-    const projeto = el('button', { type: 'button' }, 'Novo projeto para agente de IA');
-    projeto.addEventListener('click', () => this.acoes.novoProjeto(c.id));
-    const projetoExemplo = el(
-      'button',
-      { type: 'button' },
-      'Projeto de IA com a imagem de exemplo',
-    );
-    projetoExemplo.addEventListener('click', () => this.acoes.projetoDeExemplo(c.id));
+    else {
+      const lista = el('ul', { className: 'lista-mapas' });
+      for (const m of ordenados) {
+        const abrir = el(
+          'button',
+          { type: 'button', className: 'item-mapa', title: `Abrir “${m.nome}”` },
+          el('span', { className: 'nome' }, m.nome),
+          el(
+            'span',
+            { className: 'meta' },
+            ...(m.pendente ? [el('span', { className: 'chip' }, 'a enviar')] : []),
+            quando(m.atualizadoEm),
+          ),
+        );
+        abrir.addEventListener('click', () => void this.acoes.abrir(c.id, m.id));
+        const apagar = el(
+          'button',
+          {
+            type: 'button',
+            className: 'apagar-mapa',
+            title: `Apagar “${m.nome}”`,
+            ariaLabel: `Apagar ${m.nome}`,
+          },
+          '×',
+        );
+        apagar.disabled = this.semConexao;
+        apagar.addEventListener('click', () => {
+          if (!window.confirm(`Apagar o mapa "${m.nome}"? Não dá para desfazer.`)) return;
+          void nuvem.apagarMapa(c.id, m.id).then(() => this.telaDeMapas(c));
+        });
+        lista.append(el('li', {}, abrir, apagar));
+      }
+      secaoMapas.append(lista);
+    }
+    filhos.push(secaoMapas);
+
+    const opcao = (titulo: string, descricao: string, acao: () => void, principal = false) => {
+      const b = el(
+        'button',
+        { type: 'button', className: principal ? 'opcao principal' : 'opcao' },
+        el('span', { className: 'titulo' }, titulo),
+        el('span', { className: 'descricao' }, descricao),
+      );
+      b.addEventListener('click', acao);
+      return b;
+    };
+    const grupo = (titulo: string, dica: string, ...opcoes: HTMLElement[]) =>
+      el(
+        'div',
+        { className: 'grupo-criar' },
+        el('h4', {}, titulo),
+        el('div', { className: 'opcoes' }, ...opcoes),
+        el('p', { className: 'dica' }, dica),
+      );
     filhos.push(
-      el('div', { className: 'acoes' }, novo, branco, exemplo, doFow),
-      el('div', { className: 'acoes' }, projeto, projetoExemplo),
       el(
-        'p',
-        { className: 'dica' },
-        'Projeto de IA: você sobe a imagem do mapa 2D e confirma o grid; depois diz o código do projeto ao seu agente de IA (por exemplo, o Claude Code), que monta o mapa 3D pelas ferramentas do Fog.',
-      ),
-      el(
-        'p',
-        { className: 'dica' },
-        'Também dá para arrastar uma imagem ou um .nevoa para esta janela. No fog-of-war, o botão Abrir em 3D traz o mapa direto para cá.',
+        'section',
+        { className: 'secao-inicio' },
+        el('h3', {}, 'Criar'),
+        el(
+          'div',
+          { className: 'grupos-criar' },
+          grupo(
+            'Mapa 3D',
+            'Também dá para arrastar uma imagem ou um .nevoa para esta janela, ou usar o botão Abrir em 3D no fog-of-war.',
+            opcao(
+              'A partir de imagem',
+              'Sobe um mapa 2D e o Fog monta o 3D',
+              () => this.acoes.novoDeImagem(c.id),
+              true,
+            ),
+            opcao('Em branco', 'Desenhe do zero', () => this.acoes.novoEmBranco(c.id)),
+            opcao('Exemplo', 'Masmorra pronta para testar', () => this.acoes.novoExemplo(c.id)),
+            opcao('Importar .nevoa', 'Arquivo do fog-of-war 2D', () =>
+              this.acoes.importarNevoa(c.id),
+            ),
+          ),
+          grupo(
+            'Com agente de IA',
+            'Você sobe a imagem e confirma o grid; seu agente (por exemplo, o Claude Code) monta o 3D pelas ferramentas do Fog.',
+            opcao('Novo projeto para agente de IA', 'A partir da sua imagem', () =>
+              this.acoes.novoProjeto(c.id),
+            ),
+            opcao('Projeto com a imagem de exemplo', 'Para experimentar o fluxo', () =>
+              this.acoes.projetoDeExemplo(c.id),
+            ),
+          ),
+        ),
       ),
     );
     this.desenhar(...filhos);
