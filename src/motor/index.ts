@@ -14,6 +14,7 @@ export * from './leitura/grid';
 export * from './leitura/piso';
 export * from './leitura/paredes';
 export * from './leitura/revisao';
+export * from './leitura/colunas';
 export * from './piso-desenhado';
 export * from './temas';
 export * from './importar-fow';

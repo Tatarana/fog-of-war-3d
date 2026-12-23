@@ -9,14 +9,37 @@
  *   piso, só as paredes automáticas em volta dos quadrados mudados são refeitas; as outras (finas, do mestre,
  *   fora da área mexida) ficam como estão, para o agente não desfazer o que o mestre corrigiu.
  * - Portas abrem o vão nas paredes que passam por elas.
+ * - Poços (lava, água, abismo) são piso com outra aparência: sem parede em volta. Colunas (e estátuas, que o
+ *   Fog representa como colunas) são peças Coluna, cilíndricas, que bloqueiam a visão.
  *
  * Funções puras; o Worker as usa nas ferramentas do MCP.
  */
 import { apagar, novaParede, trocarPortaPorParede } from './edicao';
 import { distanciaAoSegmento } from './geometria';
 import { limitesDaImagem, novoId } from './mapa';
-import { comPisoDesenhado, contarPiso, lerPisoDesenhado, resolucaoDoPiso } from './piso-desenhado';
-import type { Comentario, ImagemPiso, Mapa, Parede, Ponto, Porta, TipoPorta } from './tipos';
+import { adicionarPeca, apagarPeca, medidasDaPeca, novaPeca } from './pecas';
+import {
+  comPisoDesenhado,
+  comPoco,
+  contarPiso,
+  contarPocos,
+  lerPisoDesenhado,
+  lerPoco,
+  pocosPorCelula,
+  resolucaoDoPiso,
+} from './piso-desenhado';
+import {
+  TIPOS_DE_POCO,
+  type Comentario,
+  type ImagemPiso,
+  type Mapa,
+  type Parede,
+  type Peca,
+  type Ponto,
+  type Porta,
+  type TipoPoco,
+  type TipoPorta,
+} from './tipos';
 
 /**
  * Sobra na borda da imagem menor que isto (em quadrados) não vira uma fileira a mais: é o erro de medida do grid
@@ -48,6 +71,8 @@ export type OperacaoPlanta =
   | { op: 'parede'; de: Ponto; ate: Ponto }
   | { op: 'abrir'; de: Ponto; ate: Ponto }
   | { op: 'porta'; de: Ponto; ate: Ponto; tipo?: TipoPortaDoAgente }
+  | { op: 'poco'; de: Ponto; ate: Ponto; tipo?: TipoPoco }
+  | { op: 'coluna'; em: Ponto; diametro?: number }
   | { op: 'apagar'; id: string }
   | {
       op: 'mudar_porta';
@@ -96,6 +121,9 @@ function deCelulas(c: Mapa, original: Mapa, r: number): Mapa {
     portas: c.portas.map((p) => ({ ...p, a: escalar(p.a, 1 / r), b: escalar(p.b, 1 / r) })),
   };
   if (c.pisoDesenhado !== undefined) m.pisoDesenhado = c.pisoDesenhado;
+  if (c.pocos) m.pocos = c.pocos;
+  else delete m.pocos;
+  m.pecas = c.pecas;
   if (c.comentarios) m.comentarios = c.comentarios;
   return m;
 }
@@ -270,6 +298,28 @@ function pintar(m: Mapa, de: Ponto, ate: Ponto, piso: boolean): Mapa {
   return refazerBorda(comPisoDesenhado(m, bits), mudados);
 }
 
+/** Marca (ou, com `tipo` nulo, tira) poço nas células do retângulo; um tipo de poço tira os outros dali. */
+function marcarPoco(m: Mapa, de: Ponto, ate: Ponto, tipo: TipoPoco | null): Mapa {
+  const x0 = Math.min(de[0], ate[0]);
+  const x1 = Math.max(de[0], ate[0]);
+  const y0 = Math.min(de[1], ate[1]);
+  const y1 = Math.max(de[1], ate[1]);
+  let r = m;
+  for (const t of TIPOS_DE_POCO) {
+    if (t !== tipo && !r.pocos?.[t]) continue;
+    const bits = lerPoco(r, t);
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) bits[y * r.largura + x] = t === tipo ? 1 : 0;
+    r = comPoco(r, t, bits);
+  }
+  return r;
+}
+
+/** Diâmetro padrão de uma coluna, em quadrados, e os limites aceitos. */
+export const DIAMETRO_DA_COLUNA = 0.8;
+const DIAMETRO_MINIMO = 0.3;
+const DIAMETRO_MAXIMO = 3;
+
 // ---------- Paredes e portas ----------
 
 /** Tira de todas as paredes o trecho que passa por cima do segmento (reto no grid). */
@@ -372,6 +422,15 @@ function exigirTipo(v: unknown): TipoPortaDoAgente {
   );
 }
 
+function exigirTipoDePoco(v: unknown): TipoPoco {
+  if (v === undefined) return 'lava';
+  if (typeof v === 'string' && (TIPOS_DE_POCO as readonly string[]).includes(v))
+    return v as TipoPoco;
+  throw new ErroDePlanta(
+    `Tipo de poço “${String(v)}” não existe. Use: ${TIPOS_DE_POCO.join(', ')}.`,
+  );
+}
+
 function aplicarUma(m: Mapa, o: Record<string, unknown>, r: number): { mapa: Mapa; feito: string } {
   const q = (p: Ponto): string => emQuadrados(p, r);
   switch (o['op']) {
@@ -383,8 +442,47 @@ function aplicarUma(m: Mapa, o: Record<string, unknown>, r: number): { mapa: Map
       const piso = o['op'] === 'piso';
       const area = (Math.abs(ate[0] - de[0]) * Math.abs(ate[1] - de[1])) / (r * r);
       return {
-        mapa: pintar(m, de, ate, piso),
+        mapa: marcarPoco(pintar(m, de, ate, piso), de, ate, null),
         feito: `${piso ? 'piso' : 'vazio'} de ${q(de)} a ${q(ate)} (${area} quadrados)`,
+      };
+    }
+    case 'poco': {
+      const de = exigirPonto(o['de'], 'de', m, r);
+      const ate = exigirPonto(o['ate'], 'ate', m, r);
+      exigirRetangulo(de, ate, r);
+      const tipo = exigirTipoDePoco(o['tipo']);
+      const area = (Math.abs(ate[0] - de[0]) * Math.abs(ate[1] - de[1])) / (r * r);
+      return {
+        mapa: marcarPoco(pintar(m, de, ate, true), de, ate, tipo),
+        feito: `poço de ${tipo} de ${q(de)} a ${q(ate)} (${area} quadrados)`,
+      };
+    }
+    case 'coluna': {
+      const em = o['em'];
+      if (
+        !Array.isArray(em) ||
+        em.length !== 2 ||
+        !em.every((n) => typeof n === 'number' && Number.isFinite(n))
+      )
+        throw new ErroDePlanta('“em” precisa ser [x, y]: o centro da coluna, em quadrados.');
+      const [x, y] = em as [number, number];
+      if (x < 0 || y < 0 || x > m.largura / r || y > m.altura / r)
+        throw new ErroDePlanta(
+          `A coluna em [${x}, ${y}] fica fora do mapa (0 a ${m.largura / r} em x, 0 a ${m.altura / r} em y).`,
+        );
+      const d = o['diametro'] === undefined ? DIAMETRO_DA_COLUNA : Number(o['diametro']);
+      if (!Number.isFinite(d) || d < DIAMETRO_MINIMO || d > DIAMETRO_MAXIMO)
+        throw new ErroDePlanta(
+          `Diâmetro ${String(o['diametro'])}: use de ${DIAMETRO_MINIMO} a ${DIAMETRO_MAXIMO} quadrados.`,
+        );
+      const peca: Peca = {
+        ...novaPeca('coluna', { x, y }),
+        largura: Math.round(d * 100) / 100,
+        profundidade: Math.round(d * 100) / 100,
+      };
+      return {
+        mapa: adicionarPeca(m, peca),
+        feito: `coluna ${peca.id} em [${x}, ${y}], diâmetro ${peca.largura}`,
       };
     }
     case 'parede': {
@@ -428,8 +526,10 @@ function aplicarUma(m: Mapa, o: Record<string, unknown>, r: number): { mapa: Map
           mapa: trocarPortaPorParede(m, id),
           feito: `porta ${id} trocada por parede`,
         };
+      if (m.pecas.some((p) => p.id === id))
+        return { mapa: apagarPeca(m, id), feito: `peça ${id} apagada` };
       throw new ErroDePlanta(
-        `Não existe parede nem porta com id “${id}”. Veja os ids em ver_mapa.`,
+        `Não existe parede, porta nem coluna com id “${id}”. Veja os ids em ver_mapa.`,
       );
     }
     case 'mudar_porta': {
@@ -462,7 +562,7 @@ function aplicarUma(m: Mapa, o: Record<string, unknown>, r: number): { mapa: Map
     }
     default:
       throw new ErroDePlanta(
-        `Operação “${String(o['op'])}” não existe. Use: piso, vazio, parede, abrir, porta, apagar, mudar_porta, responder_comentario.`,
+        `Operação “${String(o['op'])}” não existe. Use: piso, vazio, poco, coluna, parede, abrir, porta, apagar, mudar_porta, responder_comentario.`,
       );
   }
 }
@@ -613,6 +713,9 @@ export function problemasDaPlanta(original: Mapa): string[] {
   return r;
 }
 
+/** Símbolo de cada tipo de poço no piso em texto. */
+export const SIMBOLO_DO_POCO: Record<TipoPoco, string> = { lava: '~', agua: '=', abismo: 'o' };
+
 /**
  * Piso em texto, uma linha por fileira de células, com régua de coordenadas. Na resolução 2 cada caractere é meio
  * quadrado: a régua mostra o número do quadrado na primeira metade e ":" na segunda, e as linhas da segunda
@@ -620,6 +723,7 @@ export function problemasDaPlanta(original: Mapa): string[] {
  */
 export function pisoEmTexto(m: Mapa): string {
   const bits = lerPisoDesenhado(m);
+  const pocos = pocosPorCelula(m);
   const r = resolucaoDoPiso(m);
   const colunas = m.largura * r;
   const xDa = (c: number): number => Math.floor(c / r);
@@ -635,7 +739,10 @@ export function pisoEmTexto(m: Mapa): string {
   const linhas = [`${vazio}${dezenas}`, `${vazio}${unidades}`];
   for (let y = 0; y < m.altura * r; y++) {
     let s = '';
-    for (let x = 0; x < colunas; x++) s += bits[y * colunas + x] ? '#' : '.';
+    for (let x = 0; x < colunas; x++) {
+      const i = y * colunas + x;
+      s += pocos[i] ? SIMBOLO_DO_POCO[pocos[i]] : bits[i] ? '#' : '.';
+    }
     const rotulo = meia(y) ? `${xDa(y)},5` : String(xDa(y));
     linhas.push(`${rotulo.padStart(largo, ' ')} ${s}`);
   }
@@ -652,10 +759,21 @@ export function descreverPlanta(m: Mapa): string {
     `- ${p.id}: de [${p.a.join(', ')}] a [${p.b.join(', ')}], ${p.secreta ? 'secreta' : p.tipo}${p.aberta ? ', aberta' : ''}${p.trancada ? ', trancada' : ''}`;
   const parede = (w: Parede): string => `- ${w.id}: de [${w.a.join(', ')}] a [${w.b.join(', ')}]`;
   const problemas = problemasDaPlanta(m);
+  const pocos = Object.entries(contarPocos(m))
+    .map(([t, n]) => `${t} ${n} quadrados (“${SIMBOLO_DO_POCO[t as TipoPoco]}”)`)
+    .join(', ');
+  const colunas = m.pecas.filter((p) => p.modelo === 'coluna');
+  const outras = m.pecas.length - colunas.length;
   return [
     `Mapa “${m.nome}”: ${m.largura} × ${m.altura} quadrados (x de 0 a ${m.largura}, y de 0 a ${m.altura}; 1 quadrado = 1,5 m).`,
-    `Piso: ${piso} quadrados em ${regioes.length} região(ões) separadas por paredes. Piso em texto (# = piso, . = vazio; coluna = x, linha = y${resolucaoDoPiso(m) === 2 ? '; cada caractere é MEIO quadrado: ":" e ",5" marcam a segunda metade' : ' do quadrado'}):`,
+    `Piso: ${piso} quadrados em ${regioes.length} região(ões) separadas por paredes. Piso em texto (# = piso, . = vazio, ~ = lava, = = água, o = abismo; coluna = x, linha = y${resolucaoDoPiso(m) === 2 ? '; cada caractere é MEIO quadrado: ":" e ",5" marcam a segunda metade' : ' do quadrado'}):`,
     pisoEmTexto(m),
+    `Poços (piso sem parede em volta, que não se atravessa): ${pocos || 'nenhum'}.`,
+    `Colunas: ${colunas.length}${outras ? ` (e ${outras} outras peças, postas pelo mestre)` : ''}`,
+    ...colunas.map(
+      (p) =>
+        `- ${p.id}: em [${p.x}, ${p.y}], diâmetro ${Math.round(medidasDaPeca(p).largura * 100) / 100}`,
+    ),
     `Paredes da borda do piso (automáticas): ${auto} trechos.`,
     `Paredes avulsas (finas, ou que o mestre mexeu; não são refeitas sozinhas): ${finas.length}`,
     ...finas.map(parede),

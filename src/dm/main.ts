@@ -85,7 +85,7 @@ function atualizarMiniaturas(m: Mapa | null = mapa): void {
 /** Assinatura do piso desenhado de um mapa em branco: muda quando é preciso redesenhar a imagem do piso. */
 let assinaturaDoPiso = '';
 const assinar = (m: Mapa): string =>
-  `${m.tema}|${m.largura}x${m.altura}|${m.pisoDesenhado ?? ''}|${m.projeto ? `${JSON.stringify(m.comentarios ?? [])}|${referenciaVisivel()}` : ''}`;
+  `${m.tema}|${m.largura}x${m.altura}|${m.pisoDesenhado ?? ''}|${JSON.stringify(m.pocos ?? {})}|${m.projeto ? `${JSON.stringify(m.comentarios ?? [])}|${referenciaVisivel()}` : ''}`;
 
 /** Mostra um estado do mapa: recompõe a névoa e remonta a cena. */
 function mostrarMapa(m: Mapa): void {

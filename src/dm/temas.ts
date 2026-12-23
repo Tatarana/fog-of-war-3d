@@ -2,7 +2,14 @@
  * Desenho do piso de um mapa em branco (etapa 3a), no estilo do tema (etapa 3b). O resultado é uma imagem
  * comum para a mesa, a névoa e a TV, como se fosse a imagem de um mapa importado.
  */
-import { celulasDoPiso, lerPisoDesenhado, temaDoMapa, type Mapa } from '../motor';
+import {
+  celulasDoPiso,
+  lerPisoDesenhado,
+  pocosPorCelula,
+  temaDoMapa,
+  type Mapa,
+  type TipoPoco,
+} from '../motor';
 
 /** Lado de cada quadrado no desenho, em pixels (menor em mapas grandes, para caber na placa de vídeo). */
 export function pxPorQuadradoDoDesenho(m: Mapa): number {
@@ -108,5 +115,59 @@ export function desenharPisoDoTema(m: Mapa): HTMLCanvasElement {
       }
     }
   ctx.restore();
+  desenharPocos(ctx, m, L);
   return canvas;
+}
+
+/** Cores de cada poço: fundo, meio e brilho. */
+const CORES_DO_POCO: Record<TipoPoco, [string, string, string]> = {
+  lava: ['#7a1a00', '#e8500a', '#ffc040'],
+  agua: ['#0a2a4a', '#1f5f9a', '#7fc6ff'],
+  abismo: ['#000000', '#08080a', '#2a2a30'],
+};
+
+/**
+ * Poços (lava, água, abismo) por cima do piso: o fundo na cor do tipo, manchas e veios estáveis, e uma borda
+ * escura do lado de dentro, onde o poço encosta no chão, para parecer fundo.
+ */
+function desenharPocos(ctx: CanvasRenderingContext2D, m: Mapa, L: number): void {
+  if (!m.pocos) return;
+  const tipos = pocosPorCelula(m);
+  const { r, colunas, linhas } = celulasDoPiso(m);
+  const c = L / r;
+  const tipoEm = (x: number, y: number): TipoPoco | null =>
+    x < 0 || y < 0 || x >= colunas || y >= linhas ? null : (tipos[y * colunas + x] ?? null);
+  for (let cy = 0; cy < linhas; cy++)
+    for (let cx = 0; cx < colunas; cx++) {
+      const t = tipoEm(cx, cy);
+      if (!t) continue;
+      const [fundo, meio, brilho] = CORES_DO_POCO[t];
+      const x = cx * c;
+      const y = cy * c;
+      ctx.fillStyle = meio;
+      ctx.fillRect(x, y, c, c);
+      for (let k = 0; k < 4; k++) {
+        ctx.fillStyle = k % 2 ? brilho : fundo;
+        ctx.globalAlpha = 0.25 + ruido(cx, cy, k + 80) * 0.3;
+        ctx.beginPath();
+        ctx.arc(
+          x + ruido(cx, cy, k + 81) * c,
+          y + ruido(cx, cy, k + 82) * c,
+          c * (0.12 + ruido(cx, cy, k + 83) * 0.25),
+          0,
+          2 * Math.PI,
+        );
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      // Borda: sombra do lado de dentro de cada lado que encosta em chão (ou rocha).
+      const sombra = Math.max(2, c * 0.22);
+      ctx.fillStyle = fundo;
+      ctx.globalAlpha = 0.8;
+      if (tipoEm(cx, cy - 1) !== t) ctx.fillRect(x, y, c, sombra);
+      if (tipoEm(cx, cy + 1) !== t) ctx.fillRect(x, y + c - sombra, c, sombra);
+      if (tipoEm(cx - 1, cy) !== t) ctx.fillRect(x, y, sombra, c);
+      if (tipoEm(cx + 1, cy) !== t) ctx.fillRect(x + c - sombra, y, sombra, c);
+      ctx.globalAlpha = 1;
+    }
 }

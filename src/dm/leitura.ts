@@ -7,9 +7,11 @@ import {
   CONFIANCA_MINIMA,
   RAIO_DO_EXEMPLO,
   acumularFaixa,
+  brilhoDeRGBA,
   celulasDeRGBA,
   limitesDaImagem,
   type Celulas,
+  type ColunaAchada,
   type ExemploDeLeitura,
   type ImagemPiso,
   type Ponto,
@@ -104,18 +106,31 @@ export function celulasDoMapa(canvas: HTMLCanvasElement, piso: ImagemPiso): Celu
     canvas.height * k,
   );
   const dados = ctx.getImageData(0, 0, copia.width, copia.height).data;
-  return celulasDeRGBA(dados, colunas, linhas, PX_POR_CELULA, x0, y0);
+  const c = celulasDeRGBA(dados, colunas, linhas, PX_POR_CELULA, x0, y0);
+  c.brilho = brilhoDeRGBA(
+    dados,
+    copia.width,
+    copia.height,
+    PX_POR_CELULA * CELULAS_POR_QUADRADO,
+    x0,
+    y0,
+  );
+  return c;
 }
 
 /** Cores da camada de leitura. */
 const COR_PISO = 'rgba(90, 220, 120, 0.38)';
 const COR_RESTO = 'rgba(230, 70, 60, 0.28)';
 
+/** Cor das colunas sugeridas. */
+const COR_COLUNA = '#e066ff';
+
 export type EstadoDaSugestao = 'normal' | 'duvidosa' | 'descartada';
 
 export interface SugestoesDesenhadas {
   paredes: { seg: readonly [Ponto, Ponto]; estado: EstadoDaSugestao }[];
   portas: { seg: readonly [Ponto, Ponto]; estado: EstadoDaSugestao }[];
+  colunas: { coluna: ColunaAchada; estado: EstadoDaSugestao }[];
 }
 
 const COR_SUGESTAO: Record<EstadoDaSugestao, string> = {
@@ -126,7 +141,8 @@ const COR_SUGESTAO: Record<EstadoDaSugestao, string> = {
 
 /**
  * Imagem da camada de leitura: piso em verde, o resto em vermelho, paredes sugeridas em amarelo (duvidosas
- * em laranja, descartadas em cinza tracejado), portas sugeridas em azul e os exemplos clicados como círculos.
+ * em laranja, descartadas em cinza tracejado), portas sugeridas em azul, colunas sugeridas em lilás e os
+ * exemplos clicados como círculos.
  */
 export function desenharLeitura(
   c: Celulas,
@@ -179,6 +195,25 @@ export function desenharLeitura(
       else {
         linha(seg, 9, '#000', []);
         linha(seg, 6, '#4dc3ff', []);
+      }
+    }
+    for (const { coluna, estado } of sugestoes.colunas) {
+      ctx.beginPath();
+      ctx.arc(
+        (coluna.x - c.x0) * escala,
+        (coluna.y - c.y0) * escala,
+        (coluna.diametro / 2) * escala,
+        0,
+        2 * Math.PI,
+      );
+      ctx.setLineDash(estado === 'descartada' ? [4, 4] : []);
+      ctx.lineWidth = estado === 'descartada' ? 2 : 5;
+      ctx.strokeStyle = estado === 'descartada' ? COR_SUGESTAO.descartada : '#000';
+      ctx.stroke();
+      if (estado !== 'descartada') {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = COR_COLUNA;
+        ctx.stroke();
       }
     }
     ctx.setLineDash([]);

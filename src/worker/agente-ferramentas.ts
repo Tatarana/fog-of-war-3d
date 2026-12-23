@@ -26,10 +26,15 @@ import {
 import {
   celulasDoPiso,
   contarPiso,
+  contarPocos,
   lerPisoDesenhado,
+  pocosPorCelula,
   resolucaoDoPiso,
 } from '../motor/piso-desenhado';
+import { medidasDaPeca } from '../motor/pecas';
+import { TIPOS_DE_POCO, type TipoPoco } from '../motor/tipos';
 import {
+  DIAMETRO_DA_COLUNA,
   ErroDePlanta,
   MAX_OPERACOES,
   TIPOS_DE_PORTA_DO_AGENTE,
@@ -104,16 +109,18 @@ const MANUAL = `Como montar o mapa (todas as coordenadas são LINHAS do grid):
 - Paredes da borda do piso (piso encostado no vazio/rocha) nascem sozinhas. NÃO desenhe essas.
 - Quando duas áreas de piso se encostam (sala e corredor lado a lado, duas salas vizinhas), não há parede entre elas até você pôr: use {op:"parede", de, ate} sobre a linha que as separa, menos onde há porta ou passagem aberta.
 - Portas: {op:"porta", de, ate, tipo} sobre a linha da parede (normalmente 1 quadrado de largura). A porta abre o vão sozinha. Tipos: ${TIPOS_DE_PORTA_DO_AGENTE.join(', ')}.
-- “abrir” tira paredes de um trecho (passagem sem porta). “vazio” tira piso. “apagar” remove parede ou porta pelo id (porta apagada vira parede). “mudar_porta” muda tipo/aberta/trancada.
+- Colunas e estátuas (redondas ou quadradas, soltas ou encostadas na parede) NÃO são parede nem vazio: use {op:"coluna", em:[x, y], diametro}, com o CENTRO dela em quadrados (ex.: uma coluna no meio do quadrado 4,7 = em:[4.5, 7.5]) e o diâmetro em quadrados (padrão ${DIAMETRO_DA_COLUNA}). Ela vira uma coluna cilíndrica que ocupa o lugar e bloqueia a visão. O piso continua por baixo dela: não abra buraco no piso para a coluna.
+- Lava, água funda e abismos são POÇOS: {op:"poco", de, ate, tipo} (tipos: ${TIPOS_DE_POCO.join(', ')}). O poço é chão aberto, sem parede em volta: deixa ver através, mas não se anda por ele. Não use “vazio” para eles (vazio vira rocha maciça). Formas irregulares = vários retângulos, como o piso.
+- “abrir” tira paredes de um trecho (passagem sem porta). “vazio” tira piso. “apagar” remove parede, porta ou coluna pelo id (porta apagada vira parede). “mudar_porta” muda tipo/aberta/trancada.
 - Todas as operações de uma chamada valem juntas ou nenhuma vale: se uma tiver erro, a resposta diz qual e nada muda.
-- Depois de montar, use conferir em cada trecho: a planta aparece desenhada por cima da imagem (verde = piso, vermelho = parede da borda, laranja = parede avulsa, azul = porta, roxo = porta secreta, amarelo = comentário do mestre). Corrija o que não bate.
+- Depois de montar, use conferir em cada trecho: a planta aparece desenhada por cima da imagem (verde = piso, vermelho = parede da borda, laranja = parede avulsa, azul = porta, roxo = porta secreta, ciano = coluna, laranja-claro hachurado = poço, amarelo = comentário do mestre). Corrija o que não bate.
 - Dúvidas que a imagem não responde (ex.: se uma escada sobe ou desce, se um desenho é porta ou janela), pergunte ao usuário no chat, todas de uma vez.
 - O mestre pode corrigir à mão no Fog 3D e deixar comentários em pontos do mapa. Antes de mexer de novo, chame ver_mapa e ver_comentarios: trabalhe sobre o estado atual, não apague o que o mestre fez, e responda cada comentário com responder_comentario.`;
 
 export const INFO_DO_SERVIDOR: InfoServidor = {
   nome: 'fog-of-war-3d',
-  versao: '0.6.0',
-  instrucoes: `Fog of War 3D: o usuário sobe um mapa 2D no Fog 3D (projeto de IA) e passa o código ou o nome. Você monta o mapa 3D fiel à imagem: piso, paredes e portas, com a medida exata. Comece com abrir_projeto.\n\n${MANUAL}`,
+  versao: '0.7.0',
+  instrucoes: `Fog of War 3D: o usuário sobe um mapa 2D no Fog 3D (projeto de IA) e passa o código ou o nome. Você monta o mapa 3D fiel à imagem: piso, paredes, portas, colunas e poços, com a medida exata. Comece com abrir_projeto.\n\n${MANUAL}`,
 };
 
 /* ---------- desenho da conferência ---------- */
@@ -124,6 +131,12 @@ const COR_PAREDE: Cor = [255, 150, 0, 255];
 const COR_PORTA: Cor = [40, 120, 255, 255];
 const COR_SECRETA: Cor = [190, 60, 255, 255];
 const COR_COMENTARIO: Cor = [255, 220, 0, 255];
+const COR_COLUNA: Cor = [0, 230, 255, 255];
+const COR_POCO: Record<TipoPoco, Cor> = {
+  lava: [255, 120, 0, 150],
+  agua: [40, 140, 255, 150],
+  abismo: [20, 20, 20, 170],
+};
 const COR_GRID: Cor = [0, 255, 255, 90];
 const COR_ROTULO: Cor = [255, 255, 255, 255];
 const FUNDO_ROTULO: Cor = [0, 0, 0, 200];
@@ -155,6 +168,17 @@ function desenharPlanta(
           py((cy + 1) / r),
           COR_PISO,
         );
+  // Poços: hachura na cor do tipo, por cima do verde.
+  const pocos = pocosPorCelula(m);
+  for (let cy = t.y0 * r; cy < t.y1 * r; cy++)
+    for (let cx = t.x0 * r; cx < t.x1 * r; cx++) {
+      const tipo = pocos[cy * colunas + cx];
+      if (!tipo) continue;
+      const [x0, y0, x1, y1] = [px(cx / r), py(cy / r), px((cx + 1) / r), py((cy + 1) / r)];
+      preencherRetangulo(img, x0, y0, x1, y1, COR_POCO[tipo]);
+      for (let d = 0; d < x1 - x0; d += 6)
+        linha(img, x0 + d, y0, x0, y0 + d, 1, [255, 255, 255, 120]);
+    }
   const dentro = (a: Ponto, b: Ponto): boolean =>
     Math.max(a[0], b[0]) >= t.x0 &&
     Math.min(a[0], b[0]) <= t.x1 &&
@@ -197,6 +221,32 @@ function desenharPlanta(
       `${rotulo} = porta ${d.id} de [${d.a.join(', ')}] a [${d.b.join(', ')}] (${d.secreta ? 'secreta' : d.tipo})`,
     );
   });
+  let nColuna = 0;
+  for (const p of m.pecas) {
+    if (p.modelo !== 'coluna') continue;
+    nColuna++;
+    if (p.x < t.x0 || p.x > t.x1 || p.y < t.y0 || p.y > t.y1) continue;
+    const raio = (medidasDaPeca(p).largura / 2) * s;
+    disco(img, px(p.x), py(p.y), raio, [0, 230, 255, 110]);
+    for (let a = 0; a < 48; a++) {
+      const a0 = (a / 48) * 2 * Math.PI;
+      const a1 = ((a + 1) / 48) * 2 * Math.PI;
+      linha(
+        img,
+        px(p.x) + Math.cos(a0) * raio,
+        py(p.y) + Math.sin(a0) * raio,
+        px(p.x) + Math.cos(a1) * raio,
+        py(p.y) + Math.sin(a1) * raio,
+        3,
+        COR_COLUNA,
+      );
+    }
+    const rotulo = `K${nColuna}`;
+    texto(img, px(p.x) + raio + 3, py(p.y) - 4, rotulo, 1, COR_ROTULO, FUNDO_ROTULO);
+    legendas.push(
+      `${rotulo} = coluna ${p.id} em [${p.x}, ${p.y}], diâmetro ${medidasDaPeca(p).largura}`,
+    );
+  }
   (m.comentarios ?? []).forEach((c, n) => {
     if (c.resolvido || c.x < t.x0 || c.x > t.x1 || c.y < t.y0 || c.y > t.y1) return;
     disco(img, px(c.x), py(c.y), 9, COR_COMENTARIO);
@@ -246,7 +296,11 @@ function listaDeTrechos(man: ManifestoDoProjeto): string {
 function resumo(m: Mapa): string {
   const piso = contarPiso(m);
   const regioes = regioesDoPiso(m);
-  return `${m.largura} × ${m.altura} quadrados; piso: ${piso} quadrados em ${regioes.length} região(ões); paredes: ${m.paredes.length} trechos (${m.paredes.filter((w) => !w.auto).length} avulsas); portas: ${m.portas.length}.`;
+  const pocos = Object.entries(contarPocos(m))
+    .map(([t, n]) => `${t} ${n}`)
+    .join(', ');
+  const colunas = m.pecas.filter((p) => p.modelo === 'coluna').length;
+  return `${m.largura} × ${m.altura} quadrados; piso: ${piso} quadrados em ${regioes.length} região(ões); paredes: ${m.paredes.length} trechos (${m.paredes.filter((w) => !w.auto).length} avulsas); portas: ${m.portas.length}; colunas: ${colunas}; poços: ${pocos || 'nenhum'}.`;
 }
 
 /* ---------- ferramentas ---------- */
@@ -403,7 +457,9 @@ export const FERRAMENTAS: readonly Ferramenta<ContextoDoAgente>[] = [
 - {"op":"parede","de":[x,y],"ate":[x,y]}: parede avulsa horizontal ou vertical (entre duas áreas de piso encostadas).
 - {"op":"abrir","de":[x,y],"ate":[x,y]}: tira as paredes do trecho (passagem sem porta).
 - {"op":"porta","de":[x,y],"ate":[x,y],"tipo":"madeira|ferro|grade|janela|secreta"}: porta sobre a linha da parede.
-- {"op":"apagar","id":"..."}: apaga parede ou porta (porta vira parede).
+- {"op":"poco","de":[x,y],"ate":[x,y],"tipo":"lava|agua|abismo"}: poço aberto (chão sem parede em volta, que não se atravessa).
+- {"op":"coluna","em":[x,y],"diametro":0.8}: coluna ou estátua, pelo CENTRO (em quadrados, ex.: [4.5, 7.5]); cilíndrica, ocupa o lugar e bloqueia a visão.
+- {"op":"apagar","id":"..."}: apaga parede, porta ou coluna (porta vira parede).
 - {"op":"mudar_porta","id":"...","tipo":"...","aberta":false,"trancada":false}
 - {"op":"responder_comentario","id":"...","resposta":"o que você fez","resolvido":true}
 As paredes da borda do piso nascem e somem sozinhas. Até ${MAX_OPERACOES} operações por chamada.`,
@@ -459,7 +515,7 @@ As paredes da borda do piso nascem e somem sozinhas. Até ${MAX_OPERACOES} opera
     name: 'conferir',
     title: 'Conferir trecho',
     description:
-      'Mostra o trecho da imagem original que contém o quadrado (x, y) com a planta atual desenhada por cima: verde = piso, vermelho = parede da borda, laranja = parede avulsa, azul = porta (P1, P2…), roxo = porta secreta, amarelo = comentário do mestre (C1…). Use para achar o que não bate.',
+      'Mostra o trecho da imagem original que contém o quadrado (x, y) com a planta atual desenhada por cima: verde = piso, vermelho = parede da borda, laranja = parede avulsa, azul = porta (P1, P2…), roxo = porta secreta, ciano = coluna (K1, K2…), hachura laranja/azul/preta = poço de lava/água/abismo, amarelo = comentário do mestre (C1…). Use para achar o que não bate.',
     inputSchema: {
       type: 'object',
       properties: {

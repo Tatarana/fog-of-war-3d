@@ -1,7 +1,8 @@
 /**
  * Painel "Leitura da imagem" (etapa 2): o mestre clica num trecho de piso e num de parede, e a imagem é
  * separada nas duas classes, mostrada numa camada colorida sobre o piso (2b). O pincel corrige a separação à
- * mão. A borda do piso vira paredes e portas sugeridas (2c); o mestre descarta o que estiver errado, uma por
+ * mão. Colunas e estátuas redondas são achadas na imagem e sugeridas como peças Coluna, sem paredes em volta.
+ * A borda do piso vira paredes e portas sugeridas (2c); o mestre descarta o que estiver errado, uma por
  * uma ou em grupo, e aceita o resto (2d). Os exemplos valem só enquanto o mapa está aberto; nada disso é salvo
  * nem vai para a TV até ser aceito.
  */
@@ -9,15 +10,21 @@ import {
   CELULAS_POR_QUADRADO,
   adicionarParedes,
   aplicarPortaSugerida,
+  acharColunasNaImagem,
+  adicionarPeca,
   classificarPiso,
   distanciaAoSegmento,
   exemplosAutomaticos,
   gruposDeParedes,
+  novaPeca,
   paredesDaMascara,
   paredesDuvidosas,
+  pocosComoPiso,
   portasSugeridas,
   pxParaQuadrado,
   quadradoParaPx,
+  tirarColunasDaMascara,
+  type ColunaAchada,
   type Celulas,
   type ClasseDeLeitura,
   type ExemploDeLeitura,
@@ -52,6 +59,8 @@ interface Sugestoes {
   descartadas: boolean[];
   portas: [Ponto, Ponto][];
   portasDescartadas: boolean[];
+  colunas: ColunaAchada[];
+  colunasDescartadas: boolean[];
 }
 
 export class PainelDeLeitura {
@@ -64,6 +73,11 @@ export class PainelDeLeitura {
   private celulas: Celulas | null = null;
   private chaveDasCelulas = '';
   private _mascara: Uint8Array | null = null;
+  /**
+   * Colunas e estátuas redondas achadas na imagem (com a chave das células em que foram achadas). A área delas
+   * volta a ser piso na máscara, para as paredes não as contornarem.
+   */
+  private colunas: { chave: string; lista: ColunaAchada[] } | null = null;
   private visivel = true;
   /** Sugestões; `null` = o mestre ainda não pediu. Depois de pedidas, acompanham cada mudança da leitura. */
   private sug: Sugestoes | null = null;
@@ -77,7 +91,10 @@ export class PainelDeLeitura {
   }
 
   get temSugestoes(): boolean {
-    return !!this.sug && (this.sug.paredes.length > 0 || this.sug.portas.length > 0);
+    return (
+      !!this.sug &&
+      (this.sug.paredes.length > 0 || this.sug.portas.length > 0 || this.sug.colunas.length > 0)
+    );
   }
 
   get temDuvidosas(): boolean {
@@ -220,8 +237,9 @@ export class PainelDeLeitura {
     if (!s || (!s.paredes.length && !s.portas.length))
       return 'Nenhuma parede sugerida: a leitura não achou bordas de piso.';
     const duvidosas = s.duvidosas.filter((d, i) => d && !s.descartadas[i]).length;
+    const colunas = s.colunas.length ? `, ${s.colunas.length} colunas (em lilás)` : '';
     return (
-      `${s.paredes.length} paredes e ${s.portas.length} portas sugeridas` +
+      `${s.paredes.length} paredes e ${s.portas.length} portas sugeridas${colunas}` +
       (duvidosas ? `, ${duvidosas} duvidosas (em laranja)` : '') +
       '. Clique numa sugestão para descartá-la ou recuperá-la; Shift+clique vale para o grupo todo.'
     );
@@ -235,7 +253,7 @@ export class PainelDeLeitura {
     const s = this.sug;
     if (!s || !this.visivel) return false;
     const raio = Math.max(0.2, this.ctx.mesa.quadradosPorPixel() * 8);
-    let melhor: { tipo: 'parede' | 'porta'; i: number; d: number } | null = null;
+    let melhor: { tipo: 'parede' | 'porta' | 'coluna'; i: number; d: number } | null = null;
     s.paredes.forEach(([a, b], i) => {
       const d = distanciaAoSegmento(p, a, b);
       if (d <= raio && (!melhor || d < melhor.d)) melhor = { tipo: 'parede', i, d };
@@ -245,9 +263,15 @@ export class PainelDeLeitura {
       // Portas ficam por cima: ganham por pouca diferença.
       if (d <= raio && (!melhor || d < melhor.d + 0.05)) melhor = { tipo: 'porta', i, d };
     });
-    const achada = melhor as { tipo: 'parede' | 'porta'; i: number; d: number } | null;
+    s.colunas.forEach((c, i) => {
+      const d = Math.max(0, Math.hypot(p.x - c.x, p.y - c.y) - c.diametro / 2);
+      if (d <= raio && (!melhor || d < melhor.d)) melhor = { tipo: 'coluna', i, d };
+    });
+    const achada = melhor as { tipo: 'parede' | 'porta' | 'coluna'; i: number; d: number } | null;
     if (!achada) return false;
-    if (achada.tipo === 'porta') {
+    if (achada.tipo === 'coluna') {
+      s.colunasDescartadas[achada.i] = !s.colunasDescartadas[achada.i];
+    } else if (achada.tipo === 'porta') {
       s.portasDescartadas[achada.i] = !s.portasDescartadas[achada.i];
     } else {
       const novo = !s.descartadas[achada.i];
@@ -282,19 +306,27 @@ export class PainelDeLeitura {
     if (!mapa || !s) return;
     const paredes = s.paredes.filter((_, i) => !s.descartadas[i]);
     const portas = s.portas.filter((_, i) => !s.portasDescartadas[i]);
-    if (!paredes.length && !portas.length) {
+    const colunas = s.colunas.filter((_, i) => !s.colunasDescartadas[i]);
+    if (!paredes.length && !portas.length && !colunas.length) {
       this.ctx.status('Todas as sugestões estão descartadas.');
       return;
     }
     let novo = adicionarParedes(mapa, paredes);
     for (const [p, q] of portas) novo = aplicarPortaSugerida(novo, p, q);
+    // Colunas e estátuas viram peças Coluna, cilíndricas, que ocupam o lugar e bloqueiam a visão.
+    for (const c of colunas)
+      novo = adicionarPeca(novo, {
+        ...novaPeca('coluna', { x: c.x, y: c.y }),
+        largura: c.diametro,
+        profundidade: c.diametro,
+      });
     this.sug = null;
     // O que foi aceito aparece na cena; a camada some para não atrapalhar a conferência.
     this.visivel = false;
     this.desenhar();
     this.ctx.alterar(
       novo,
-      `${paredes.length} paredes e ${portas.length} portas acrescentadas. Ctrl+Z desfaz.`,
+      `${paredes.length} paredes, ${portas.length} portas e ${colunas.length} colunas acrescentadas. Ctrl+Z desfaz.`,
     );
   }
 
@@ -306,7 +338,13 @@ export class PainelDeLeitura {
     }
     const paredes = paredesDaMascara(this._mascara, c.colunas, c.linhas, c.x0, c.y0);
     const grupos = gruposDeParedes(paredes);
-    const portas = portasSugeridas(paredes, c, this._mascara);
+    const colunas = this.colunas?.lista ?? [];
+    // Porta encostada numa coluna é resto do contorno da coluna, não porta.
+    const portas = portasSugeridas(paredes, c, this._mascara).filter(([a, b]) => {
+      const mx = (a[0] + b[0]) / 2;
+      const my = (a[1] + b[1]) / 2;
+      return !colunas.some((k) => Math.hypot(mx - k.x, my - k.y) < k.diametro / 2 + 0.6);
+    });
     this.sug = {
       paredes,
       grupos,
@@ -314,6 +352,8 @@ export class PainelDeLeitura {
       descartadas: paredes.map(() => false),
       portas,
       portasDescartadas: portas.map(() => false),
+      colunas,
+      colunasDescartadas: colunas.map(() => false),
     };
   }
 
@@ -330,6 +370,7 @@ export class PainelDeLeitura {
     this.celulas = null;
     this.chaveDasCelulas = '';
     this._mascara = null;
+    this.colunas = null;
     this.marcando = null;
     this.ctx.mesa.mostrarLeitura(null, null);
   }
@@ -352,7 +393,19 @@ export class PainelDeLeitura {
       this.chaveDasCelulas = chave;
     }
     if (!this.celulas) return;
-    this._mascara = classificarPiso(this.celulas, this.exemplos);
+    const c = this.celulas;
+    let mascara = classificarPiso(c, this.exemplos);
+    if (mascara) mascara = pocosComoPiso(c, mascara).mascara;
+    if (mascara && c.brilho) {
+      // As colunas são achadas uma vez por imagem e alinhamento (é a parte demorada da leitura).
+      if (this.colunas?.chave !== chave)
+        this.colunas = {
+          chave,
+          lista: acharColunasNaImagem(c.brilho, mascara, c.colunas, c.linhas),
+        };
+      mascara = tirarColunasDaMascara(mascara, c.colunas, c.linhas, c.x0, c.y0, this.colunas.lista);
+    }
+    this._mascara = mascara;
     if (this._mascara) for (const p of this.pinceladas) this.aplicarPincelada(p);
     this.depoisDeMudarMascara(true);
   }
@@ -420,6 +473,10 @@ export class PainelDeLeitura {
           portas: s.portas.map((seg, i) => ({
             seg,
             estado: s.portasDescartadas[i] ? 'descartada' : 'normal',
+          })),
+          colunas: s.colunas.map((coluna, i) => ({
+            coluna,
+            estado: s.colunasDescartadas[i] ? 'descartada' : 'normal',
           })),
         }
       : null;

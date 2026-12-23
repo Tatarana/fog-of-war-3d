@@ -7,7 +7,7 @@
 import { novaParede } from './edicao';
 import { CELULAS_POR_QUADRADO } from './leitura/piso';
 import { paredesDaMascara } from './leitura/paredes';
-import type { Mapa, Ponto } from './tipos';
+import { TIPOS_DE_POCO, type Mapa, type Ponto, type TipoPoco } from './tipos';
 
 /** Maior lado aceito para um mapa em branco, em quadrados. */
 export const LADO_MAXIMO_EM_BRANCO = 200;
@@ -47,6 +47,54 @@ export function celulasDoPiso(m: Mapa): { r: 1 | 2; colunas: number; linhas: num
 export function lerPisoDesenhado(m: Mapa): Uint8Array {
   const { colunas, linhas } = celulasDoPiso(m);
   return decodificar(m.pisoDesenhado, colunas * linhas);
+}
+
+/**
+ * Células de poço do tipo (1 = poço), na grade do piso desenhado. Só conta onde também há piso: apagar o piso
+ * apaga o poço junto.
+ */
+export function lerPoco(m: Mapa, tipo: TipoPoco): Uint8Array {
+  const { colunas, linhas } = celulasDoPiso(m);
+  const bits = decodificar(m.pocos?.[tipo], colunas * linhas);
+  if (!m.pocos?.[tipo]) return bits;
+  const piso = lerPisoDesenhado(m);
+  for (let i = 0; i < bits.length; i++) if (!piso[i]) bits[i] = 0;
+  return bits;
+}
+
+/** Mapa com as células de poço do tipo trocadas (o tipo sem nenhuma célula sai do mapa). */
+export function comPoco(m: Mapa, tipo: TipoPoco, bits: Uint8Array): Mapa {
+  const pocos = { ...(m.pocos ?? {}) };
+  if (bits.some((v) => v)) pocos[tipo] = codificar(bits);
+  else delete pocos[tipo];
+  const r: Mapa = { ...m, pocos };
+  if (!Object.keys(pocos).length) delete r.pocos;
+  return r;
+}
+
+/** Tipo de poço de cada célula (ou `null`), na grade do piso desenhado. */
+export function pocosPorCelula(m: Mapa): (TipoPoco | null)[] {
+  const { colunas, linhas } = celulasDoPiso(m);
+  const r: (TipoPoco | null)[] = new Array<TipoPoco | null>(colunas * linhas).fill(null);
+  for (const tipo of TIPOS_DE_POCO) {
+    if (!m.pocos?.[tipo]) continue;
+    const bits = lerPoco(m, tipo);
+    for (let i = 0; i < bits.length; i++) if (bits[i]) r[i] = tipo;
+  }
+  return r;
+}
+
+/** Quantos quadrados de poço o mapa tem, por tipo. */
+export function contarPocos(m: Mapa): Partial<Record<TipoPoco, number>> {
+  const r: Partial<Record<TipoPoco, number>> = {};
+  const res = resolucaoDoPiso(m);
+  for (const tipo of TIPOS_DE_POCO) {
+    if (!m.pocos?.[tipo]) continue;
+    let n = 0;
+    for (const v of lerPoco(m, tipo)) n += v;
+    if (n) r[tipo] = n / (res * res);
+  }
+  return r;
 }
 
 /** O ponto (em quadrados) cai numa célula de piso. */
@@ -103,11 +151,17 @@ export function redimensionarEmBranco(m: Mapa, largura: number, altura: number):
   const a = Math.max(1, Math.min(LADO_MAXIMO_EM_BRANCO, Math.round(altura)));
   const antigo = lerPisoDesenhado(m);
   const { r, colunas, linhas } = celulasDoPiso(m);
-  const novo = new Uint8Array(l * r * a * r);
-  for (let y = 0; y < Math.min(a * r, linhas); y++)
-    for (let x = 0; x < Math.min(l * r, colunas); x++)
-      novo[y * l * r + x] = antigo[y * colunas + x] ?? 0;
-  return comPisoDesenhado({ ...m, largura: l, altura: a }, novo);
+  const recortar = (bits: Uint8Array): Uint8Array => {
+    const novo = new Uint8Array(l * r * a * r);
+    for (let y = 0; y < Math.min(a * r, linhas); y++)
+      for (let x = 0; x < Math.min(l * r, colunas); x++)
+        novo[y * l * r + x] = bits[y * colunas + x] ?? 0;
+    return novo;
+  };
+  let novo = comPisoDesenhado({ ...m, largura: l, altura: a }, recortar(antigo));
+  for (const tipo of TIPOS_DE_POCO)
+    if (m.pocos?.[tipo]) novo = comPoco(novo, tipo, recortar(lerPoco(m, tipo)));
+  return novo;
 }
 
 /** Paredes pela borda do piso desenhado (as mesmas regras da leitura de imagens). */

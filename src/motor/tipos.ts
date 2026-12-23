@@ -81,6 +81,10 @@ export interface Porta {
   andar: number;
 }
 
+/** Poço aberto no chão: não tem parede em volta e deixa ver através, mas não se anda por ele. */
+export type TipoPoco = 'lava' | 'agua' | 'abismo';
+export const TIPOS_DE_POCO: readonly TipoPoco[] = ['lava', 'agua', 'abismo'];
+
 /** Móvel ou objeto do catálogo do tema. */
 export interface Peca {
   id: string;
@@ -192,6 +196,11 @@ export interface Mapa {
    * porque mapas reais costumam ter paredes nas meias linhas do grid; o grid do jogo continua o mesmo.
    */
   resolucaoPiso?: 2;
+  /**
+   * Poços do piso desenhado (lava, água, abismo), um mapa de bits por tipo, na mesma grade e codificação do
+   * `pisoDesenhado`. A célula de poço também é piso (por isso não ganha parede em volta); só a aparência muda.
+   */
+  pocos?: Partial<Record<TipoPoco, string>>;
   paredes: Parede[];
   portas: Porta[];
   pecas: Peca[];

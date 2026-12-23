@@ -9,6 +9,8 @@
  * exemplo). Por fim, um filtro de maioria tira os pontos isolados.
  */
 
+import type { Brilho } from './colunas';
+
 /** Resolução da leitura: células por lado de quadrado. */
 export const CELULAS_POR_QUADRADO = 4;
 
@@ -24,6 +26,8 @@ export interface Celulas {
   textura: Float32Array;
   /** 1 onde a célula cai dentro da imagem. */
   dentro: Uint8Array;
+  /** Brilho da imagem na mesma grade, em resolução maior que a célula (para achar colunas). */
+  brilho?: Brilho;
 }
 
 export type ClasseDeLeitura = 'piso' | 'parede';
@@ -338,4 +342,30 @@ export function exemplosAutomaticos(c: Celulas, porClasse = 4): ExemploDeLeitura
       });
   }
   return exemplos;
+}
+
+/**
+ * Lava e água funda pintadas na imagem são poços abertos, não parede: as células com essas cores (laranja vivo,
+ * azul vivo) voltam a ser piso na máscara, para a leitura não levantar paredes em volta delas. Devolve a máscara
+ * nova e quantas células mudaram.
+ */
+export function pocosComoPiso(
+  c: Celulas,
+  mascara: Uint8Array,
+): { mascara: Uint8Array; celulas: number } {
+  const nova = mascara.slice();
+  let celulas = 0;
+  for (let i = 0; i < nova.length; i++) {
+    if (nova[i] || !c.dentro[i]) continue;
+    const r = c.cor[i * 3] ?? 0;
+    const g = c.cor[i * 3 + 1] ?? 0;
+    const b = c.cor[i * 3 + 2] ?? 0;
+    const lava = r > 170 && r - g > 60 && r - b > 110;
+    const agua = b > 120 && b - r > 50 && b - g > 15;
+    if (lava || agua) {
+      nova[i] = 1;
+      celulas++;
+    }
+  }
+  return { mascara: nova, celulas };
 }

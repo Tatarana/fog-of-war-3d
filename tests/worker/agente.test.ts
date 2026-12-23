@@ -213,6 +213,22 @@ describe('agente de IA', () => {
     expect(conf.content[1]!.mimeType).toBe('image/png');
     expect(conf.content[0]!.text).toContain('P1 = porta');
 
+    // Coluna e poço de lava: a coluna aparece na conferência e no estado; o poço, no piso em texto.
+    const extras = await ferramenta(token, 'editar_mapa', {
+      projeto: codigo,
+      operacoes: [
+        { op: 'coluna', em: [3.5, 3.5], diametro: 0.8 },
+        { op: 'poco', de: [8, 2], ate: [10, 4], tipo: 'lava' },
+      ],
+    });
+    expect(extras.isError).toBeFalsy();
+    expect(extras.content[0]!.text).toContain('colunas: 1; poços: lava 4');
+    const comColuna = await ferramenta(token, 'conferir', { projeto: codigo, x: 3, y: 3 });
+    expect(comColuna.content[0]!.text).toContain('K1 = coluna');
+    const estado = await ferramenta(token, 'ver_mapa', { projeto: codigo });
+    expect(estado.content[0]!.text).toMatch(/Colunas: 1\n- \S+: em \[3\.5, 3\.5\]/);
+    expect(estado.content[0]!.text).toMatch(/#~~/);
+
     // Lupa: recorte ampliado (3×), dentro do trecho, com meias linhas.
     const lupa = await ferramenta(token, 'ampliar', { projeto: codigo, x: 6, y: 2.5, lado: 3 });
     expect(lupa.isError).toBeFalsy();
@@ -272,7 +288,7 @@ describe('agente de IA', () => {
     expect(final.mapa.portas.map((p) => p.tipo).sort()).toEqual(['ferro', 'grade']);
     expect(final.mapa.comentarios[0]!.resolvido).toBe(true);
     const versao = await api('/api/campanhas/c1/mapas/m-agente-1/versao', { cookie: mestre });
-    expect(((await versao.json()) as { versao: number }).versao).toBe(4);
+    expect(((await versao.json()) as { versao: number }).versao).toBe(5);
   });
 
   it('o agente não vê projetos de campanhas onde o usuário não é mestre', async () => {
