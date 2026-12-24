@@ -43,7 +43,7 @@ export interface ManifestoDoProjeto {
 
 /** Nomes de arquivo aceitos num projeto. */
 export const ARQUIVO_DO_PROJETO =
-  /^(manifesto\.json|visao-geral\.jpg|trecho-\d{1,3}-\d{1,3}\.(jpg|rgbaz))$/;
+  /^(manifesto\.json|visao-geral\.jpg|regua\.jpg|trecho-\d{1,3}-\d{1,3}\.(jpg|rgbaz))$/;
 
 /** Maior arquivo de um projeto. */
 export const TAMANHO_MAX_ARQUIVO_DO_PROJETO = 6 * 1024 * 1024;

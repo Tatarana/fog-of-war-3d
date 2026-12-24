@@ -28,6 +28,7 @@ import {
   listarMapas,
   verMapa,
 } from './mapas';
+import { atenderPagina, receberImagem } from './preparo';
 import { cookieApagado, revogarSessao, revogarTodas, sessaoAtual } from './sessoes';
 import {
   conectarMestre,
@@ -150,6 +151,12 @@ async function atender(req: Request, env: Env): Promise<Response> {
 
   // Agente de IA (etapa 6): MCP com token pessoal, sem cookie. O MCP confere a origem por conta própria.
   if (pathname === '/mcp') return atenderMcp(req, env);
+
+  // Projeto criado pelo agente: tokens próprios e curtos, sem cookie; por isso não dependem da origem.
+  const envio = /^\/api\/envio\/([\w-]+)$/.exec(pathname);
+  if (envio) return receberImagem(env, req, envio[1]!);
+  if (pathname === '/api/preparo' || pathname.startsWith('/api/preparo/'))
+    return atenderPagina(env, req, pathname);
 
   if (!origemPermitida(req)) return erro(403, 'Origem não permitida.');
 

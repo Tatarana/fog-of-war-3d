@@ -29,7 +29,7 @@ const INTERVALO_SNAPSHOT = 60 * 60 * 1000;
 const CORPO_MAX_MAPA = TAMANHO_MAX_ESTADO + 16 * 1024;
 
 const prefixo = (c: string, m: string): string => `campanhas/${c}/mapas/${m}/`;
-const chaveDe = (c: string, m: string, tipo: ArquivoDoMapa, hash: string): string =>
+export const chaveDe = (c: string, m: string, tipo: ArquivoDoMapa, hash: string): string =>
   `${prefixo(c, m)}${tipo}/${hash}`;
 const CHAVE = /^campanhas\/[\w-]{1,64}\/mapas\/[\w-]{1,64}\/(imagem|nevoa|memoria)\/[0-9a-f]{64}$/;
 

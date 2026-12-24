@@ -22,6 +22,7 @@ import {
   novoId,
   quadradoParaPx,
   realinhar,
+  mapaDeProjeto,
   tamanhoDoProjeto,
   type Alinhamento,
   type Comentario,
@@ -49,6 +50,7 @@ import { ErroNuvem, nuvem } from './nuvem';
 import { Salvamento, type EstadoSalvamento } from './salvamento';
 import { Transmissao } from './transmissao';
 import type { CameraJogadores } from '../shared/protocolo';
+import { CONFIANCA_DO_REFINO } from '../shared/preparo';
 import { ArquivoNevoaInvalido, lerArquivoNevoa } from '../shared/arquivo-nevoa';
 import { apagarPendente, lerPendente, receberDoFow } from './importar-fow';
 
@@ -1582,12 +1584,12 @@ function confirmarGrid(
       return;
     }
     const fino = refinarGridNoCanvas(leitura, fonte.width, chute);
-    const al = fino && fino.confianca >= 0.08 ? fino.alinhamento : chute;
+    const al = fino && fino.confianca >= CONFIANCA_DO_REFINO ? fino.alinhamento : chute;
     lado.value = arred(al.pxPorQuadrado);
     ox.value = arred(al.origemX);
     oy.value = arred(al.origemY);
     origemDoGrid =
-      fino && fino.confianca >= 0.08
+      fino && fino.confianca >= CONFIANCA_DO_REFINO
         ? 'Grid ajustado pelo quadrado que você marcou.'
         : 'Grid pelo quadrado que você marcou (não deu para refinar pela imagem: confira).';
     avisar(
@@ -1664,16 +1666,8 @@ async function criarProjeto(original: Blob, nome: string): Promise<void> {
     alturaPx: fonte.height,
     alinhamento: ok.alinhamento,
   };
-  const { largura, altura } = tamanhoDoProjeto(referenciaDoProjeto);
-  const m: Mapa = {
-    ...criarMapa(ok.nome),
-    largura,
-    altura,
-    pisoDesenhado: '',
-    resolucaoPiso: 2,
-    projeto: { codigo: '', referencia: referenciaDoProjeto },
-    comentarios: [],
-  };
+  const m = mapaDeProjeto(ok.nome, referenciaDoProjeto);
+  const { largura, altura } = m;
   await exibirMapa(m, null, original, null);
   mesa.definirVista('cima');
   mesa.enquadrar(false);

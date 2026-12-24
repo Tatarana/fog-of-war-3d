@@ -15,6 +15,7 @@ export default defineConfig({
           input: {
             mestre: resolve(import.meta.dirname, 'index.html'),
             jogador: resolve(import.meta.dirname, 'jogador.html'),
+            preparar: resolve(import.meta.dirname, 'preparar.html'),
           },
         },
       },

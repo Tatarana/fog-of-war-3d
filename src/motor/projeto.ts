@@ -16,7 +16,7 @@
  */
 import { apagar, novaParede, trocarPortaPorParede } from './edicao';
 import { distanciaAoSegmento } from './geometria';
-import { limitesDaImagem, novoId } from './mapa';
+import { criarMapa, limitesDaImagem, novoId } from './mapa';
 import { adicionarPeca, apagarPeca, medidasDaPeca, novaPeca } from './pecas';
 import {
   comPisoDesenhado,
@@ -54,6 +54,28 @@ export function tamanhoDoProjeto(ref: ImagemPiso): { largura: number; altura: nu
     largura: Math.max(1, Math.ceil(x1 - SOBRA_IGNORADA)),
     altura: Math.max(1, Math.ceil(y1 - SOBRA_IGNORADA)),
   };
+}
+
+/** Mapa novo de um projeto de IA: piso vazio, com a imagem original como referência. */
+export function mapaDeProjeto(nome: string, referencia: ImagemPiso): Mapa {
+  return {
+    ...criarMapa(nome),
+    ...tamanhoDoProjeto(referencia),
+    pisoDesenhado: '',
+    resolucaoPiso: 2,
+    projeto: { codigo: '', referencia },
+    comentarios: [],
+  };
+}
+
+/** Ninguém montou nada ainda: trocar o grid não perde trabalho. */
+export function plantaVazia(m: Mapa): boolean {
+  return (
+    contarPiso(m) === 0 &&
+    [m.paredes, m.portas, m.pecas, m.luzes, m.miniaturas, m.notas, m.comentarios ?? []].every(
+      (l) => l.length === 0,
+    )
+  );
 }
 
 export type TipoPortaDoAgente = TipoPorta | 'secreta';

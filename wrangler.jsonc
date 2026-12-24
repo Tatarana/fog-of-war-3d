@@ -49,6 +49,9 @@
         "bindings": [{ "name": "MESA", "class_name": "Mesa" }],
       },
       "services": [{ "binding": "FOW", "service": "fog-of-war", "entrypoint": "Importacao" }],
+      // Navegador remoto que prepara a imagem dos projetos criados pelo agente. Só em produção: no ambiente
+      // local, a ferramenta devolve o link da página de preparo.
+      "browser": { "binding": "NAVEGADOR" },
       "vars": { "APP_URL": "https://fog-of-war-3d.fog-of-war.workers.dev" },
     },
   },

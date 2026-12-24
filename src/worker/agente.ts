@@ -27,7 +27,8 @@ const MAX_TOKENS = 20;
 /** Snapshot antes de uma edição do agente, no máximo um a cada 10 minutos por mapa. */
 const INTERVALO_SNAPSHOT_AGENTE = 10 * 60 * 1000;
 
-const prefixoDoProjeto = (c: string, m: string): string => `campanhas/${c}/mapas/${m}/projeto/`;
+export const prefixoDoProjeto = (c: string, m: string): string =>
+  `campanhas/${c}/mapas/${m}/projeto/`;
 
 /* ---------- tokens ---------- */
 
@@ -133,6 +134,17 @@ export async function enviarArquivoDoProjeto(
 ): Promise<Response> {
   await exigirPapel(env, c, usuario, ['dono', 'mestre']);
   await exigirMapaDaCampanha(env, c, m);
+  return guardarArquivoDoProjeto(env, req, c, m, nome);
+}
+
+/** Confere e guarda um arquivo do projeto. Quem chama já autorizou. */
+export async function guardarArquivoDoProjeto(
+  env: Env,
+  req: Request,
+  c: string,
+  m: string,
+  nome: string,
+): Promise<Response> {
   if (!ARQUIVO_DO_PROJETO.test(nome)) throw new ErroHttp(404, 'Arquivo inválido.');
   if (Number(req.headers.get('Content-Length') ?? '0') > TAMANHO_MAX_ARQUIVO_DO_PROJETO)
     throw new ErroHttp(413, 'Arquivo grande demais.');
@@ -159,7 +171,7 @@ export async function enviarArquivoDoProjeto(
   return json({ ok: true }, 201);
 }
 
-function novoCodigo(): string {
+export function novoCodigo(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return Array.from(bytes, (b) => ALFABETO_DO_CODIGO[b % ALFABETO_DO_CODIGO.length]).join('');
 }

@@ -40,6 +40,7 @@ import {
   TIPOS_DE_PORTA_DO_AGENTE,
   aplicarOperacoes,
   descreverPlanta,
+  plantaVazia,
   problemasDaPlanta,
   regioesDoPiso,
 } from '../motor/projeto';
@@ -54,6 +55,16 @@ import {
   projetosDoUsuario,
   type ProjetoAberto,
 } from './agente';
+import {
+  campanhasDoMestre,
+  criarPreparo,
+  lerPreparo,
+  lerRegua,
+  prepararGrid,
+  type Preparo,
+} from './preparo';
+import type { PedidoDeGrid, ResultadoDoPreparo } from '../shared/preparo';
+import { PX_POR_QUADRADO_MINIMO } from '../motor/mapa';
 import {
   ErroFerramenta,
   type Ferramenta,
@@ -83,9 +94,113 @@ async function projeto(
   try {
     return await abrirProjeto(ctx.env, ctx.usuario, String(args['projeto'] ?? ''));
   } catch (e) {
-    if (e instanceof ProjetoNaoEncontrado) throw new ErroFerramenta(e.message);
-    throw e;
+    if (!(e instanceof ProjetoNaoEncontrado)) throw e;
+    // Criado pelo agente e ainda sem mapa: diz o passo que falta.
+    const p = await lerPreparo(ctx.env, ctx.usuario, String(args['projeto'] ?? ''));
+    if (p && p.estado !== 'pronto') throw new ErroFerramenta(oQueFalta(p));
+    throw new ErroFerramenta(e.message);
   }
+}
+
+const oQueFalta = (p: Preparo): string =>
+  p.estado === 'sem_imagem'
+    ? `O projeto ${p.codigo} (“${p.nome}”) ainda não tem imagem: envie-a pelo endereço que criar_projeto devolveu. Se ele venceu, chame criar_projeto de novo.`
+    : `O projeto ${p.codigo} (“${p.nome}”) ainda não tem grid: chame definir_grid.`;
+
+/* ---------- criação do projeto e grid ---------- */
+
+const doisNumeros = (v: unknown, nome: string): [number, number] => {
+  if (Array.isArray(v) && v.length === 2 && v.every((n) => Number.isFinite(n)))
+    return [Number(v[0]), Number(v[1])];
+  throw new ErroFerramenta(`“${nome}” precisa ser [x, y], em pixels da imagem original.`);
+};
+
+/** Lê o grid que o agente pediu; `null` = a página procura sozinha. */
+function lerPedidoDeGrid(args: Record<string, unknown>): PedidoDeGrid | null {
+  const temMarca = ['de', 'ate', 'quadrados'].some((k) => args[k] !== undefined);
+  const temExato = ['lado', 'origem'].some((k) => args[k] !== undefined);
+  if (temMarca && temExato)
+    throw new ErroFerramenta('Use “de/ate/quadrados” ou “lado/origem”, não os dois.');
+  if (temExato) {
+    const lado = Number(args['lado']);
+    if (!(lado >= PX_POR_QUADRADO_MINIMO))
+      throw new ErroFerramenta(`“lado” precisa ser de ${PX_POR_QUADRADO_MINIMO} px ou mais.`);
+    const [ox, oy] = doisNumeros(args['origem'], 'origem');
+    const fase = (o: number): number => ((o % lado) + lado) % lado;
+    return {
+      tipo: 'exato',
+      alinhamento: { pxPorQuadrado: lado, origemX: fase(ox), origemY: fase(oy) },
+    };
+  }
+  if (!temMarca) return null;
+  const de = doisNumeros(args['de'], 'de');
+  const ate = doisNumeros(args['ate'], 'ate');
+  const quadrados = args['quadrados'] === undefined ? 1 : Number(args['quadrados']);
+  const lado = Math.max(Math.abs(ate[0] - de[0]), Math.abs(ate[1] - de[1])) / quadrados;
+  if (!(lado >= PX_POR_QUADRADO_MINIMO))
+    throw new ErroFerramenta(
+      `Com essa marca, cada quadrado teria ${lado.toFixed(1)} px. Marque cantos mais distantes ou confira “quadrados”.`,
+    );
+  return { tipo: 'marca', de, ate, quadrados };
+}
+
+const COMO_CORRIGIR =
+  'Para marcar o grid, chame definir_grid com “de” e “ate” (dois cantos opostos de uma sala ou área reta, em pixels da imagem ORIGINAL) e “quadrados” (quantos quadrados cabem no lado maior dessa área). Quanto maior a área, mais preciso. O Fog refina o resultado pela imagem.';
+
+const ORIGENS: Record<Extract<ResultadoDoPreparo, { tipo: 'pronto' }>['origem'], string> = {
+  achado: 'achado sozinho na imagem',
+  marca: 'a partir da sua marca, refinado pela imagem',
+  marca_sem_refino:
+    'direto da sua marca; não deu para refinar pela imagem, então confira com cuidado',
+  exato: 'com os valores exatos que você passou',
+};
+
+async function mostrarGrid(ctx: ContextoDoAgente, codigo: string): Promise<ResultadoFerramenta> {
+  const pr = await lerPreparo(ctx.env, ctx.usuario, codigo);
+  const r = pr?.resultado_json ? (JSON.parse(pr.resultado_json) as ResultadoDoPreparo) : null;
+  if (!pr || !r)
+    throw new ErroFerramenta('O preparo ainda não terminou. Chame definir_grid de novo.');
+  if (r.tipo === 'erro')
+    throw new ErroFerramenta(`Não foi possível preparar a imagem: ${r.mensagem} ${COMO_CORRIGIR}`);
+  if (r.tipo === 'sem_grid') {
+    const regua = await lerRegua(ctx.env, pr);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Não achei o grid sozinho. A imagem tem ${r.larguraPx} × ${r.alturaPx} px; abaixo ela aparece com uma régua em pixels da imagem original. ${COMO_CORRIGIR} Se o mapa não tiver quadrados desenhados, pergunte ao usuário o tamanho de alguma sala.`,
+        },
+        ...(regua ? [{ type: 'image' as const, data: base64(regua), mimeType: 'image/jpeg' }] : []),
+      ],
+    };
+  }
+  const p = await projeto(ctx, { projeto: codigo });
+  const man = await lerManifesto(ctx.env, p);
+  // O erro do lado se acumula: um grid torto aparece longe da origem. Os trechos cortados pela borda quase não
+  // têm linhas para comparar, então vale o maior deles e, entre os iguais, o mais distante.
+  const area = (t: TrechoDoProjeto): number => (t.x1 - t.x0) * (t.y1 - t.y0);
+  const longe = man.trechos.reduce((a, t) =>
+    area(t) > area(a) || (area(t) === area(a) && t.x0 + t.y0 >= a.x0 + a.y0) ? t : a,
+  );
+  const [geral, canto] = await Promise.all([
+    lerArquivoDoProjeto(ctx.env, p, 'visao-geral.jpg'),
+    lerArquivoDoProjeto(ctx.env, p, nomeDoTrecho(longe.i, longe.j, 'jpg')),
+  ]);
+  const al = r.alinhamento;
+  const content: ResultadoFerramenta['content'] = [
+    {
+      type: 'text',
+      text: [
+        `Projeto ${p.codigo} (“${p.mapa.nome}”, campanha ${p.campanhaNome}): ${p.mapa.largura} × ${p.mapa.altura} quadrados.`,
+        `Grid ${ORIGENS[r.origem]}: ${al.pxPorQuadrado.toFixed(2)} px por quadrado, origem [${al.origemX.toFixed(1)}, ${al.origemY.toFixed(1)}] px, na imagem de ${r.larguraPx} × ${r.alturaPx} px.`,
+        'Confira antes de montar: na visão geral (linhas de 5 em 5) e no trecho ampliado, longe da origem, as linhas azuis precisam cair sobre as linhas desenhadas no mapa. Olhe se elas não estão no dobro ou na metade do tamanho, nem deslocadas.',
+        `Se estiverem certas, siga com abrir_projeto. ${COMO_CORRIGIR} Depois que houver algo montado, o grid não muda mais.`,
+      ].join('\n\n'),
+    },
+  ];
+  for (const img of [geral, canto])
+    if (img) content.push({ type: 'image', data: base64(img), mimeType: 'image/jpeg' });
+  return { content };
 }
 
 const PROJETO = {
@@ -119,8 +234,8 @@ const MANUAL = `Como montar o mapa (todas as coordenadas são LINHAS do grid):
 
 export const INFO_DO_SERVIDOR: InfoServidor = {
   nome: 'fog-of-war-3d',
-  versao: '0.7.0',
-  instrucoes: `Fog of War 3D: o usuário sobe um mapa 2D no Fog 3D (projeto de IA) e passa o código ou o nome. Você monta o mapa 3D fiel à imagem: piso, paredes, portas, colunas e poços, com a medida exata. Comece com abrir_projeto.\n\n${MANUAL}`,
+  versao: '0.8.0',
+  instrucoes: `Fog of War 3D: você transforma um mapa 2D em mapa 3D fiel à imagem: piso, paredes, portas, colunas e poços, com a medida exata.\n\nSe o usuário deu um arquivo de imagem: criar_projeto, envie o arquivo com o comando que ele devolve, definir_grid, confira o grid e siga com abrir_projeto. Se deu o código ou o nome de um projeto que já existe: comece com abrir_projeto. No fim, passe ao usuário o link do Fog 3D.\n\n${MANUAL}`,
 };
 
 /* ---------- desenho da conferência ---------- */
@@ -317,7 +432,7 @@ export const FERRAMENTAS: readonly Ferramenta<ContextoDoAgente>[] = [
       const lista = await projetosDoUsuario(ctx.env, ctx.usuario);
       if (!lista.length)
         return texto1(
-          'Nenhum projeto. O usuário cria um no Fog 3D: “Novo projeto para agente de IA”.',
+          'Nenhum projeto. Crie um com criar_projeto, a partir do arquivo de imagem do usuário.',
         );
       return texto1(
         lista
@@ -330,10 +445,123 @@ export const FERRAMENTAS: readonly Ferramenta<ContextoDoAgente>[] = [
     },
   },
   {
+    name: 'criar_projeto',
+    title: 'Criar projeto',
+    description:
+      'Cria um projeto a partir de um arquivo de imagem do usuário e devolve o código e o comando para enviar o arquivo. A imagem não passa por aqui: você a envia com um comando no computador onde ela está. Depois, chame definir_grid.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nome: { type: 'string', description: 'Nome do mapa, como o usuário o chama.' },
+        campanha: {
+          type: 'string',
+          description:
+            'Nome ou id da campanha. Pode faltar se o usuário só tiver uma; se houver várias, a resposta as lista: pergunte ao usuário.',
+        },
+      },
+      required: ['nome'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async executar(args, ctx) {
+      const nome = String(args['nome']).trim().slice(0, 80);
+      if (!nome) throw new ErroFerramenta('Informe o nome do mapa.');
+      const campanhas = await campanhasDoMestre(ctx.env, ctx.usuario);
+      if (!campanhas.length)
+        throw new ErroFerramenta(
+          'O usuário não é mestre de nenhuma campanha. Ele precisa criar uma no Fog 3D antes.',
+        );
+      const lista = campanhas.map((c) => `“${c.nome}” (${c.id})`).join('; ');
+      const pedida = String(args['campanha'] ?? '').trim();
+      const achadas = pedida
+        ? campanhas.filter((c) => c.id === pedida || c.nome.toLowerCase() === pedida.toLowerCase())
+        : campanhas;
+      if (achadas.length !== 1)
+        throw new ErroFerramenta(
+          `${!pedida ? 'Há mais de uma campanha' : achadas.length ? `Mais de uma campanha se chama “${pedida}”: use o id` : `Não achei a campanha “${pedida}”`}. Pergunte ao usuário em qual criar: ${lista}.`,
+        );
+      const c = achadas[0]!;
+      const { codigo, envio } = await criarPreparo(ctx.env, ctx.usuario, c.id, nome);
+      return texto1(
+        [
+          `Projeto ${codigo} (“${nome}”) reservado na campanha “${c.nome}”.`,
+          `Agora envie o arquivo original (PNG, JPEG ou WebP, até 20 MB), sem redimensionar. O endereço serve uma vez e vale 30 minutos:\n\ncurl -X PUT --data-binary "@CAMINHO_DO_ARQUIVO" "${envio}"\n\nNo PowerShell, use curl.exe no lugar de curl.`,
+          `Depois, chame definir_grid com projeto = ${codigo}.`,
+        ].join('\n\n'),
+      );
+    },
+  },
+  {
+    name: 'definir_grid',
+    title: 'Definir o grid',
+    description:
+      'Prepara a imagem enviada: acha o grid sozinho, mede o mapa em quadrados e devolve imagens para você conferir. Se o grid sair errado ou não for achado, chame de novo com uma marca (de, ate, quadrados) ou com os valores exatos (lado, origem). Só funciona enquanto o mapa está vazio. Leva alguns segundos.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projeto: { type: 'string', description: 'Código que criar_projeto devolveu.' },
+        de: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Marca: canto [x, y] de uma área reta, em pixels da imagem original.',
+        },
+        ate: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Marca: canto oposto [x, y], em pixels da imagem original.',
+        },
+        quadrados: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 200,
+          description: 'Marca: quantos quadrados cabem no lado MAIOR da área marcada (padrão 1).',
+        },
+        lado: { type: 'number', description: 'Exato: lado do quadrado, em pixels.' },
+        origem: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Exato: um cruzamento de linhas do grid [x, y], em pixels.',
+        },
+      },
+      required: ['projeto'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async executar(args, ctx) {
+      const codigo = String(args['projeto']);
+      const p = await lerPreparo(ctx.env, ctx.usuario, codigo);
+      if (!p)
+        throw new ErroFerramenta(
+          `Nenhum projeto ${codigo} criado por você. Projetos criados no Modo DM já têm grid: use abrir_projeto.`,
+        );
+      if (p.estado === 'sem_imagem') throw new ErroFerramenta(oQueFalta(p));
+      const pedido = lerPedidoDeGrid(args);
+      if (p.estado === 'pronto') {
+        const { mapa } = await projeto(ctx, { projeto: p.codigo });
+        if (pedido && !plantaVazia(mapa))
+          throw new ErroFerramenta(
+            'O mapa já tem coisas montadas: o grid não muda mais. Para usar outro grid, crie outro projeto.',
+          );
+      }
+      // Sem pedido novo e com resposta guardada, só mostra de novo.
+      if (pedido || !p.resultado_json || p.estado === 'com_imagem') {
+        // A página do link anterior ainda não respondeu: o pedido dela continua valendo.
+        const pendente =
+          !p.resultado_json && p.pedido_json ? (JSON.parse(p.pedido_json) as PedidoDeGrid) : null;
+        const link = await prepararGrid(ctx.env, p, pedido ?? pendente);
+        if (link)
+          return texto1(
+            `O navegador remoto não está disponível agora. Peça ao usuário para abrir este link no navegador dele e esperar a mensagem “Pronto” (vale 15 minutos):\n\n${link}\n\nDepois, chame definir_grid com projeto = ${p.codigo}, sem mais nada.`,
+          );
+      }
+      return mostrarGrid(ctx, p.codigo);
+    },
+  },
+  {
     name: 'abrir_projeto',
     title: 'Abrir projeto',
     description:
-      'Abre o projeto: tamanho exato em quadrados (medido pelo grid que o mestre confirmou), os trechos disponíveis, o estado atual e a visão geral da imagem com as linhas numeradas de 5 em 5. Comece por aqui.',
+      'Abre o projeto: tamanho exato em quadrados (medido pelo grid da imagem), os trechos disponíveis, o estado atual e a visão geral da imagem com as linhas numeradas de 5 em 5. Comece por aqui quando o projeto já existe.',
     inputSchema: {
       type: 'object',
       properties: { projeto: PROJETO },
@@ -348,7 +576,7 @@ export const FERRAMENTAS: readonly Ferramenta<ContextoDoAgente>[] = [
       const comentarios = (p.mapa.comentarios ?? []).filter((c) => !c.resolvido).length;
       const txt = [
         `Projeto ${p.codigo}: “${p.mapa.nome}” (campanha ${p.campanhaNome}).`,
-        `Tamanho: ${p.mapa.largura} × ${p.mapa.altura} quadrados (1 quadrado = 1,5 m). Esse tamanho é exato: vem do grid da imagem, confirmado pelo mestre.`,
+        `Tamanho: ${p.mapa.largura} × ${p.mapa.altura} quadrados (1 quadrado = 1,5 m). Esse tamanho é exato: vem do grid da imagem.`,
         resolucaoDoPiso(p.mapa) === 2
           ? 'Este projeto tem MEIO QUADRADO de precisão: piso, paredes e portas aceitam meias linhas (ex.: [5.5, 12]).'
           : 'Este projeto usa só linhas inteiras do grid.',
