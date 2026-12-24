@@ -1,0 +1,10 @@
+{
+  // Prova técnica (temporária): Worker à parte, apagado no fim do workflow. Não toca nos dados do Fog.
+  "name": "fog-of-war-3d-prova",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "browser": { "binding": "NAVEGADOR" },
+  "assets": { "directory": "./site", "run_worker_first": ["/medir"] },
+}

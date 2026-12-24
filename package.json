@@ -37,6 +37,7 @@
     "wrangler": "^4.176.0"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^3.0.0",
     "arctic": "^3.7.0",
     "three": "^0.187.0"
   }
