@@ -1,5 +1,4 @@
-# Temporário: prova técnica do navegador remoto da Cloudflare (Browser Run). Publica um Worker à parte, mede e
-# apaga. Só roda à mão.
+# Temporário: apaga o Worker da prova técnica do navegador remoto (só ele). Só roda à mão.
 name: Prova do navegador remoto
 
 on:
@@ -9,31 +8,15 @@ permissions:
   contents: read
 
 jobs:
-  prova:
+  apagar:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
     environment: production
-    timeout-minutes: 10
+    timeout-minutes: 5
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - run: npm ci
-      - run: npx esbuild prova/pagina.ts --bundle --format=esm --outfile=prova/site/pagina.js
-      - name: Publicar e medir
-        run: |
-          CHAVE=$(openssl rand -hex 24)
-          echo "::add-mask::$CHAVE"
-          npx wrangler deploy -c prova/wrangler.jsonc --var "CHAVE:$CHAVE"
-          sleep 15
-          for i in 1 2; do
-            curl -sS -m 120 -w '\nHTTP %{http_code} em %{time_total}s\n' -H "X-Chave: $CHAVE" https://fog-of-war-3d-prova.fog-of-war.workers.dev/medir
-            sleep 21
-          done
-      - name: Apagar
-        if: always()
-        run: npx wrangler delete -c prova/wrangler.jsonc --force
+      - run: |
+          curl -sS --fail-with-body -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/fog-of-war-3d-prova"
